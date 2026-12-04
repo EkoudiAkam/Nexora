@@ -1,13 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
-import prisma from '@/lib/prisma';
-import { execFile } from 'child_process';
-import util from 'util';
+import prisma, { getResolvedSqliteFilePath } from '@/lib/prisma';
+import { recordAuditLog } from '@/lib/audit';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-
-const execFilePromise = util.promisify(execFile);
 
 export async function GET() {
   try {
@@ -24,61 +21,41 @@ export async function GET() {
     }
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const filename = `nexora_backup_${timestamp}.sql`;
-    const tempFilePath = path.join(os.tmpdir(), filename);
+    const filename = `nexora_backup_${timestamp}.db`;
+    const tempFilePath = path.join(os.tmpdir(), `${timestamp}-${Math.random().toString(36).slice(2, 8)}.db`);
 
-    // Recherche de l'exécutable pg_dump (PostgreSQL 18 ou fallback PATH)
-    const possiblePaths = [
-      'C:\\Program Files\\PostgreSQL\\18\\bin\\pg_dump.exe',
-      'C:\\Program Files\\PostgreSQL\\17\\bin\\pg_dump.exe',
-      'C:\\Program Files\\PostgreSQL\\16\\bin\\pg_dump.exe',
-      'pg_dump',
-    ];
-
-    let pgDumpExe = possiblePaths[0];
-    for (const p of possiblePaths) {
-      if (p === 'pg_dump' || fs.existsSync(p)) {
-        pgDumpExe = p;
-        break;
+    let fileContent: Buffer;
+    try {
+      const escapedPath = tempFilePath.replace(/'/g, "''");
+      await prisma.$executeRawUnsafe(`VACUUM INTO '${escapedPath}'`);
+      fileContent = await fs.promises.readFile(tempFilePath);
+    } catch {
+      const dbPath = getResolvedSqliteFilePath();
+      if (!dbPath || !fs.existsSync(dbPath)) {
+        throw new Error('Fichier de base SQLite introuvable');
       }
+      fileContent = await fs.promises.readFile(dbPath);
+    } finally {
+      await fs.promises.unlink(tempFilePath).catch(() => {});
     }
 
-    // Exécution native de pg_dump
-    await execFilePromise(
-      pgDumpExe,
-      ['-U', 'postgres', '-d', 'nexora', '-f', tempFilePath],
-      {
-        env: {
-          ...process.env,
-          PGPASSWORD: process.env.PGPASSWORD || 'Myhero1234',
-        },
-      }
-    );
-
-    const fileContent = await fs.promises.readFile(tempFilePath);
-    // Nettoyage du fichier temporaire
-    await fs.promises.unlink(tempFilePath).catch(() => {});
-
-    // Inscription stricte dans l'AuditLog
-    await prisma.auditLog.create({
-      data: {
-        action: 'DATABASE_BACKUP_DOWNLOADED',
-        entity: 'Database',
-        entityId: 'nexora',
-        userId: user.id,
-        details: {
-          filename,
-          sizeBytes: fileContent.length,
-          databaseEngine: 'PostgreSQL 18',
-          downloadedAt: new Date().toISOString(),
-        },
+    await recordAuditLog({
+      action: 'DATABASE_BACKUP_DOWNLOADED',
+      entity: 'Database',
+      entityId: 'nexora.db',
+      userId: user.id,
+      details: {
+        filename,
+        sizeBytes: fileContent.length,
+        databaseEngine: 'SQLite Local',
+        downloadedAt: new Date().toISOString(),
       },
     });
 
-    return new NextResponse(fileContent as any, {
+    return new NextResponse(new Uint8Array(fileContent), {
       status: 200,
       headers: {
-        'Content-Type': 'application/sql',
+        'Content-Type': 'application/x-sqlite3',
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Content-Length': fileContent.length.toString(),
       },

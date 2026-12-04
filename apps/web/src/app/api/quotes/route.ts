@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const { customerId, items, validUntilDays = 30, notes } = await req.json();
     if (!customerId || !items || !items.length) {
       return NextResponse.json({ error: 'Client et articles requis' }, { status: 400 });
@@ -29,6 +31,7 @@ export async function POST(req: Request) {
 
     const quote = await prisma.quote.create({
       data: {
+        userId: user?.id || null,
         reference,
         customerId,
         totalTTC,

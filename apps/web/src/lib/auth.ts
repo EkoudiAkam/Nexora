@@ -2,6 +2,56 @@ import { cookies } from 'next/headers';
 import crypto from 'crypto';
 import prisma from './prisma';
 
+export function isDemoAccount(email?: string | null): boolean {
+  if (!email) return false;
+  return email === 'collab.google@entreprise-demo.com' || email === 'admin@nexora.com';
+}
+
+export function getUserScopeFilter(user?: { id?: string; email?: string } | null) {
+  if (!user || isDemoAccount(user.email)) {
+    return undefined; // Le compte collaborateur démo conserve le jeu complet de démonstration
+  }
+  return { userId: user.id };
+}
+
+export async function getCompanySettingsForUser(user?: { id?: string; email?: string; name?: string } | null) {
+  if (!user) {
+    return (await prisma.companySettings.findFirst({ where: { userId: null } })) || (await prisma.companySettings.findFirst());
+  }
+
+  const isDemo = isDemoAccount(user.email);
+  if (isDemo) {
+    return (await prisma.companySettings.findFirst({ where: { userId: null } })) || (await prisma.companySettings.findFirst());
+  }
+
+  let settings = await prisma.companySettings.findFirst({
+    where: { userId: user.id }
+  });
+
+  if (!settings) {
+    try {
+      const defaultName = user.name?.trim() ? `${user.name.trim()}` : 'Mon Entreprise';
+      settings = await prisma.companySettings.create({
+        data: {
+          userId: user.id,
+          businessName: defaultName,
+          legalName: `${defaultName} SARL`,
+          currency: 'FCFA',
+          businessType: 'HYBRID',
+          enableInventory: true,
+          enableDigitalSubs: true,
+          enablePurchases: true,
+          enableQuotes: true,
+        }
+      });
+    } catch {
+      settings = await prisma.companySettings.findFirst({ where: { userId: user.id } });
+    }
+  }
+
+  return settings;
+}
+
 export async function getCurrentUser() {
   const cookieStore = cookies();
   const token = cookieStore.get('nexora_session')?.value;

@@ -32,39 +32,25 @@ export async function POST(req: Request) {
       }
     });
 
-    // Configuration automatique du profil métier et des modules
+    // Configuration personnalisée de l'entreprise pour ce nouvel utilisateur
     const type = businessType || 'HYBRID';
     const enableInventory = type === 'RETAIL' || type === 'HYBRID';
     const enableDigitalSubs = type === 'DIGITAL_SERVICES' || type === 'HYBRID';
     const enablePurchases = type === 'RETAIL' || type === 'HYBRID';
 
-    const existingSettings = await prisma.companySettings.findFirst();
-    if (existingSettings) {
-      await prisma.companySettings.update({
-        where: { id: existingSettings.id },
-        data: { 
-          businessName: companyName || existingSettings.businessName,
-          legalName: companyName || existingSettings.legalName,
-          businessType: type,
-          enableInventory,
-          enableDigitalSubs,
-          enablePurchases,
-        }
-      });
-    } else {
-      await prisma.companySettings.create({
-        data: {
-          businessName: companyName || 'Entreprise Demo',
-          legalName: companyName || 'Entreprise Demo',
-          currency: 'FCFA',
-          businessType: type,
-          enableInventory,
-          enableDigitalSubs,
-          enablePurchases,
-          enableQuotes: true,
-        }
-      });
-    }
+    await prisma.companySettings.create({
+      data: {
+        userId: user.id,
+        businessName: companyName || 'Mon Entreprise',
+        legalName: companyName || 'Mon Entreprise',
+        currency: 'FCFA',
+        businessType: type,
+        enableInventory,
+        enableDigitalSubs,
+        enablePurchases,
+        enableQuotes: true,
+      }
+    });
 
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -87,9 +73,10 @@ export async function POST(req: Request) {
       permissions: user.permissions.map((p: any) => p.permission.code),
     }, { status: 201 });
 
+    const isHttps = req.headers.get('x-forwarded-proto') === 'https';
     response.cookies.set('nexora_session', rawToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
       sameSite: 'lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60,

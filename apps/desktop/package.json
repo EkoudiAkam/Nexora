@@ -1,0 +1,82 @@
+{
+  "name": "@nexora/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NEXORA ERP - Application Desktop Windows (Electron + Next.js + SQLite)",
+  "main": "main.js",
+  "author": "NEXORA Team",
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare:web": "node scripts/prepare-standalone.mjs",
+    "dev": "electron .",
+    "pack": "npm run prepare:web && electron-builder --dir",
+    "build:win": "npm run prepare:web && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nexora.erp",
+    "productName": "NEXORA ERP",
+    "copyright": "Copyright © 2026 NEXORA",
+    "electronVersion": "33.4.11",
+    "electronDist": "../../node_modules/electron/dist",
+    "npmRebuild": false,
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "splash.html",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bundle/standalone",
+        "to": "standalone",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "bundle/nexora-template.db",
+        "to": "nexora-template.db"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NEXORA ERP",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "artifactName": "NEXORA-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "NEXORA-Portable-${version}.${ext}"
+    }
+  }
+}

@@ -245,7 +245,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           <div>
             <CardTitle className="text-sm flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-600" />
-              Sauvegarde 1-Clic de la Base de Données (PostgreSQL 18)
+              Sauvegarde 1-Clic de la Base de Données (SQLite)
             </CardTitle>
             <p className="text-xs text-slate-500 mt-0.5">
               Conformité avec l'exigence d'indépendance cloud et de souveraineté complète des données (Section 4.3 du CDC).
@@ -253,19 +253,19 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
           </div>
           <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full text-[11px] font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            PostgreSQL 18 Local
+            SQLite Local Embarqué
           </div>
         </CardHeader>
         <CardContent className="p-4 space-y-4">
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="font-bold text-xs text-slate-900">Dump SQL Complet & Instantané</div>
+              <div className="font-bold text-xs text-slate-900">Archive SQLite Complète & Instantanée</div>
               <p className="text-xs text-slate-500">
-                Génère une archive SQL transactionnelle contenant la totalité des schémas, catalogues, factures, encaissements et coffres chiffrés.
+                Génère une copie autonome du fichier SQLite contenant l'ensemble des tables, catalogues, factures, encaissements et coffres chiffrés.
               </p>
               <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-600 font-mono">
-                <span>• Base: nexora</span>
-                <span>• Format: .sql (pg_dump)</span>
+                <span>• Base: nexora.db</span>
+                <span>• Format: .db (SQLite 3)</span>
                 <span>• Encodage: UTF-8</span>
               </div>
             </div>
@@ -276,7 +276,7 @@ export function SettingsClient({ initialSettings }: SettingsClientProps) {
               className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition-colors shrink-0 shadow-sm"
             >
               <Download className="w-4 h-4" />
-              Télécharger la sauvegarde (.sql)
+              Télécharger la sauvegarde (.db)
             </a>
           </div>
         </CardContent>

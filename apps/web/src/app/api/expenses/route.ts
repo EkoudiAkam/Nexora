@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, getUserScopeFilter, isDemoAccount } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    const scope = getUserScopeFilter(user);
+
     const expenses = await prisma.expense.findMany({
+      where: scope,
       include: { supplier: true, user: true },
       orderBy: { expenseDate: 'desc' },
     });
@@ -15,6 +20,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const { category, supplierId, description, amount, method, receiptReference } = await req.json();
     if (!category || !description || !amount) {
       return NextResponse.json({ error: 'Catégorie, description et montant requis' }, { status: 400 });
@@ -49,7 +55,7 @@ export async function POST(req: Request) {
         amount,
         method: method || 'CASH',
         receiptReference,
-        userId: adminUser?.id || '',
+        userId: user?.id || adminUser?.id || '',
       },
     });
 

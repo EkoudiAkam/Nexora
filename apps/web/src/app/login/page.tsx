@@ -147,7 +147,7 @@ export default function LoginPage() {
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="bg-white text-slate-600 border-slate-200 text-[11px] font-semibold gap-1.5 py-1 px-3">
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            PostgreSQL 18 Local
+            SQLite Local Embarqué
           </Badge>
         </div>
       </div>
@@ -464,7 +464,7 @@ export default function LoginPage() {
 
       {/* Pied de Page conforme au Canva */}
       <div className="text-center text-[11px] text-slate-400 py-3">
-        NEXORA · Interface de gestion mono-entreprise · Données hébergées en local sous PostgreSQL 18
+        NEXORA · Interface de gestion mono-entreprise · Base SQLite locale embarquée sur votre poste
       </div>
 
       {/* Modale de Configuration OAuth Réel */}

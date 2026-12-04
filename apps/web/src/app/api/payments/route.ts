@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, isDemoAccount } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    const isDemo = isDemoAccount(user?.email);
+
     const payments = await prisma.payment.findMany({
+      where: isDemo ? undefined : { userId: user?.id },
       include: {
         sale: { include: { customer: true } },
         user: true,
@@ -18,6 +23,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const { saleId, amount, method, notes, paymentProofRef } = await req.json();
     if (!amount || amount <= 0) {
       return NextResponse.json({ error: 'Montant invalide' }, { status: 400 });
@@ -40,6 +46,7 @@ export async function POST(req: Request) {
     }
 
     const adminUser = await prisma.user.findFirst();
+    const userId = user?.id || adminUser?.id || '';
     const count = await prisma.payment.count();
     const reference = `OP-${String(count + 1).padStart(4, '0')}`;
 
@@ -52,7 +59,7 @@ export async function POST(req: Request) {
           method: method || 'CASH',
           paymentProofRef,
           notes,
-          userId: adminUser?.id || '',
+          userId,
         },
       });
 

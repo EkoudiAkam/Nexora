@@ -90,8 +90,8 @@ async function runTestSuite() {
   try {
     const res = await request('/api/health');
     const data = await res.json();
-    if (res.ok && data.status === 'UP' && data.database.includes('PostgreSQL 18')) {
-      pass('Health Check & Connexion PostgreSQL 18', data.database);
+    if (res.ok && data.status === 'UP' && data.database.includes('SQLite')) {
+      pass('Health Check & Connexion SQLite Locale', data.database);
     } else {
       fail('Health Check', JSON.stringify(data));
     }
@@ -380,22 +380,23 @@ async function runTestSuite() {
   }
 
   // -------------------------------------------------------------
-  // SECTION 8 : MODULE 4 (SAUVEGARDE POSTGRESQL) & PROFILS MÉTIER
+  // SECTION 8 : MODULE 4 (SAUVEGARDE SQLITE) & PROFILS MÉTIER
   // -------------------------------------------------------------
   console.log('\n\x1b[1m\x1b[33m[8/8] Module 4 : Sauvegarde Base de Données & Profils Métier\x1b[0m');
   try {
     const res = await request('/api/admin/backup');
-    const sqlContent = await res.text();
-    if (res.ok && sqlContent.includes('PostgreSQL database dump')) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    const sqliteHeader = buf.slice(0, 15).toString('ascii');
+    if (res.ok && sqliteHeader === 'SQLite format 3') {
       pass(
-        'Module 4 : Sauvegarde 1-Clic PostgreSQL (pg_dump)',
-        `Dump SQL généré avec succès (${sqlContent.length} caractères, UTF-8)`
+        'Module 4 : Sauvegarde 1-Clic SQLite (VACUUM INTO)',
+        `Snapshot SQLite généré avec succès (${buf.length} octets, en-tête: ${sqliteHeader})`
       );
     } else {
-      fail('Module 4 : Sauvegarde PostgreSQL', `Status: ${res.status}, snippet: ${sqlContent.slice(0, 100)}`);
+      fail('Module 4 : Sauvegarde SQLite', `Status: ${res.status}, header: ${sqliteHeader}`);
     }
   } catch (e) {
-    fail('Module 4 : Sauvegarde PostgreSQL', e.message);
+    fail('Module 4 : Sauvegarde SQLite', e.message);
   }
 
   try {

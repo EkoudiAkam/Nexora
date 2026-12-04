@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, isDemoAccount, getCompanySettingsForUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { SubscriptionsClient } from './subscriptions-client';
 
@@ -9,8 +9,11 @@ export default async function SubscriptionsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
+  const isDemo = isDemoAccount(user.email);
+
   const [assignments, company] = await Promise.all([
     prisma.subscriptionAssignment.findMany({
+      where: isDemo ? undefined : { customer: { userId: user.id } },
       include: {
         customer: true,
         account: {
@@ -19,7 +22,7 @@ export default async function SubscriptionsPage() {
       },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.companySettings.findFirst(),
+    getCompanySettingsForUser(user),
   ]);
 
   const serializedAssignments = assignments.map((a) => ({

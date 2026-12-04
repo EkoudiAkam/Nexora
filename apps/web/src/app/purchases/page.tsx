@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getUserScopeFilter, getCompanySettingsForUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,15 +13,19 @@ export default async function PurchasesPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
+  const scope = getUserScopeFilter(user);
+
   const [purchases, suppliers, company] = await Promise.all([
     prisma.purchaseOrder.findMany({
+      where: scope,
       include: { supplier: true, items: true },
       orderBy: { createdAt: 'desc' },
     }),
     prisma.supplier.findMany({
+      where: scope,
       orderBy: { name: 'asc' },
     }),
-    prisma.companySettings.findFirst(),
+    getCompanySettingsForUser(user),
   ]);
 
   const isModuleDisabled = company?.businessType === 'DIGITAL_SERVICES' || company?.businessType === 'CONSULTING';

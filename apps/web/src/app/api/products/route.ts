@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, isDemoAccount } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    const isDemo = isDemoAccount(user?.email);
+
     const products = await prisma.product.findMany({
+      where: isDemo ? undefined : { userId: user?.id },
       orderBy: { name: 'asc' },
     });
     return NextResponse.json(products);
@@ -14,10 +19,12 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const { sku, name, description, category, purchasePrice, sellingPrice, stockQuantity, alertThreshold, unit } = await req.json();
     if (!name || !sku) return NextResponse.json({ error: 'Nom et SKU requis' }, { status: 400 });
     const product = await prisma.product.create({
       data: {
+        userId: user?.id || null,
         sku,
         name,
         description,

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getUserScopeFilter } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { DocumentsClient } from './documents-client';
 
@@ -9,16 +9,21 @@ export default async function DocumentsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
+  const scope = getUserScopeFilter(user);
+
   const [sales, quotes, customers] = await Promise.all([
     prisma.sale.findMany({
+      where: scope,
       include: { customer: true, items: true },
       orderBy: { createdAt: 'desc' },
     }),
     prisma.quote.findMany({
+      where: scope,
       include: { customer: true, items: true },
       orderBy: { createdAt: 'desc' },
     }),
     prisma.customer.findMany({
+      where: scope,
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     }),

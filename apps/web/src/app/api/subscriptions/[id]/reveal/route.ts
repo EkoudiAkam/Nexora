@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { decryptSecret } from '@/lib/crypto';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function POST(
   _req: Request,
@@ -50,19 +51,17 @@ export async function POST(
       return NextResponse.json({ error: 'Impossible de déchiffrer les clés (altération ou clé corrompue)' }, { status: 500 });
     }
 
-    // Journalisation stricte dans la table d'Audit PostgreSQL
-    await prisma.auditLog.create({
-      data: {
-        action: 'REVEAL_SUBSCRIPTION_SECRET',
-        entity: 'DigitalAccount',
-        entityId: account.id,
-        userId: user.id,
-        details: {
-          accountIdentifier: account.accountIdentifier,
-          serviceName: account.service?.name,
-          customer: assignment?.customer?.name || 'N/A',
-          timestamp: new Date().toISOString(),
-        },
+    // Journalisation stricte dans la table d'Audit SQLite
+    await recordAuditLog({
+      action: 'REVEAL_SUBSCRIPTION_SECRET',
+      entity: 'DigitalAccount',
+      entityId: account.id,
+      userId: user.id,
+      details: {
+        accountIdentifier: account.accountIdentifier,
+        serviceName: account.service?.name,
+        customer: assignment?.customer?.name || 'N/A',
+        timestamp: new Date().toISOString(),
       },
     });
 

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getUserScopeFilter, isDemoAccount } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { formatFCFA } from '@/lib/utils';
@@ -13,11 +13,15 @@ export default async function ReportsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
+  const isDemo = isDemoAccount(user.email);
+  const userScope = getUserScopeFilter(user);
+
   const [sales, payments, expenses, closings] = await Promise.all([
-    prisma.sale.findMany({ include: { customer: true } }),
-    prisma.payment.findMany(),
-    prisma.expense.findMany(),
+    prisma.sale.findMany({ where: userScope, include: { customer: true } }),
+    prisma.payment.findMany({ where: userScope }),
+    prisma.expense.findMany({ where: userScope }),
     prisma.monthlyClosing.findMany({
+      where: isDemo ? undefined : { closedByUserId: user.id },
       include: {
         closedByUser: { select: { name: true, email: true } },
       },
@@ -65,10 +69,16 @@ export default async function ReportsPage() {
             </div>
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{formatFCFA(totalRevenue)}</div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+12.8%</span>
-              </span>
+              {isDemo ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>+12.8%</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  <span>{totalRevenue > 0 ? 'Activité enregistrée' : 'Nouvel exercice (0 FCFA)'}</span>
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -80,10 +90,16 @@ export default async function ReportsPage() {
             </div>
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{formatFCFA(totalReceipts)}</div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>Recouvrement : {Math.round((totalReceipts / (totalRevenue || 1)) * 100)}%</span>
-              </span>
+              {totalRevenue > 0 ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>Recouvrement : {Math.round((totalReceipts / totalRevenue) * 100)}%</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  <span>0 encaissement</span>
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -95,9 +111,15 @@ export default async function ReportsPage() {
             </div>
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">{formatFCFA(totalDebts)}</div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
-                <span>Reste à recouvrer</span>
-              </span>
+              {totalDebts > 0 ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
+                  <span>Reste à recouvrer</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  <span>Aucun impayé</span>
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>

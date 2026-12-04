@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, isDemoAccount } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function GET() {
   try {
@@ -9,7 +10,9 @@ export async function GET() {
       return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
     }
 
+    const isDemo = isDemoAccount(user.email);
     const closings = await prisma.monthlyClosing.findMany({
+      where: isDemo ? undefined : { closedByUserId: user.id },
       include: {
         closedByUser: {
           select: { id: true, name: true, email: true, role: true },
@@ -42,6 +45,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Année et mois invalides' }, { status: 400 });
     }
 
+    const isDemo = isDemoAccount(user.email);
+    const userFilter = isDemo ? undefined : user.id;
+
     // Définir la plage de dates pour ce mois
     const startDate = new Date(year, month - 1, 1, 0, 0, 0);
     const endDate = new Date(year, month, 0, 23, 59, 59, 999);
@@ -52,16 +58,19 @@ export async function POST(req: Request) {
         where: {
           createdAt: { gte: startDate, lte: endDate },
           status: { not: 'ANNULEE' },
+          ...(userFilter ? { userId: userFilter } : {}),
         },
       }),
       prisma.payment.findMany({
         where: {
           createdAt: { gte: startDate, lte: endDate },
+          ...(userFilter ? { userId: userFilter } : {}),
         },
       }),
       prisma.expense.findMany({
         where: {
           expenseDate: { gte: startDate, lte: endDate },
+          ...(userFilter ? { userId: userFilter } : {}),
         },
       }),
       prisma.purchaseOrder.findMany({
@@ -112,21 +121,19 @@ export async function POST(req: Request) {
     });
 
     // Journal d'audit inaltérable
-    await prisma.auditLog.create({
-      data: {
-        action: 'MONTHLY_CLOSING_LOCKED',
-        entity: 'MonthlyClosing',
-        entityId: closing.id,
-        userId: user.id,
-        details: {
-          year,
-          month,
-          revenue: totalRevenue,
-          receipts: totalReceipts,
-          expenses: totalExpenses,
-          outstandingDebts: totalDebts,
-          closedBy: user.name,
-        },
+    await recordAuditLog({
+      action: 'MONTHLY_CLOSING_LOCKED',
+      entity: 'MonthlyClosing',
+      entityId: closing.id,
+      userId: user.id,
+      details: {
+        year,
+        month,
+        revenue: totalRevenue,
+        receipts: totalReceipts,
+        expenses: totalExpenses,
+        outstandingDebts: totalDebts,
+        closedBy: user.name,
       },
     });
 

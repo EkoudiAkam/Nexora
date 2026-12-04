@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, ItemType, SaleStatus } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { hashPassword, encryptSecret } from '../src/lib/crypto';
 import dotenv from 'dotenv';
 
@@ -7,7 +7,7 @@ dotenv.config();
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 [SEED] Démarrage du peuplement initial de la base PostgreSQL nexora...');
+  console.log('🌱 [SEED] Démarrage du peuplement initial de la base SQLite nexora.db...');
 
   // 1. Paramètres Entreprise
   const settings = await prisma.companySettings.upsert({
@@ -85,7 +85,7 @@ async function main() {
       name: 'Aminata Diallo',
       email: 'admin@nexora.com',
       passwordHash: adminPasswordHash,
-      role: UserRole.ADMIN,
+      role: 'ADMIN',
       active: true,
     },
   });
@@ -138,11 +138,11 @@ async function main() {
 
   // 5. Catalogue Produits & Services
   const productsData = [
-    { sku: 'NX-EL-042', name: 'Terminal de paiement T4', category: 'Équipement', type: ItemType.PHYSICAL_PRODUCT, purchase: 140000, selling: 185000, stock: 4, threshold: 10 },
-    { sku: 'NX-AC-017', name: 'Pack accessoires bureau', category: 'Accessoires', type: ItemType.PHYSICAL_PRODUCT, purchase: 30000, selling: 45000, stock: 38, threshold: 15 },
-    { sku: 'NX-EL-031', name: 'Lecteur code-barres sans fil', category: 'Équipement', type: ItemType.PHYSICAL_PRODUCT, purchase: 65000, selling: 92000, stock: 7, threshold: 12 },
-    { sku: 'NX-SE-009', name: 'Abonnement support annuel', category: 'Services', type: ItemType.CONSULTING_SERVICE, purchase: 0, selling: 240000, stock: 99, threshold: 0 },
-    { sku: 'NX-AC-023', name: 'Station d’accueil USB-C', category: 'Accessoires', type: ItemType.PHYSICAL_PRODUCT, purchase: 55000, selling: 78000, stock: 26, threshold: 10 },
+    { sku: 'NX-EL-042', name: 'Terminal de paiement T4', category: 'Équipement', type: 'PHYSICAL_PRODUCT', purchase: 140000, selling: 185000, stock: 4, threshold: 10 },
+    { sku: 'NX-AC-017', name: 'Pack accessoires bureau', category: 'Accessoires', type: 'PHYSICAL_PRODUCT', purchase: 30000, selling: 45000, stock: 38, threshold: 15 },
+    { sku: 'NX-EL-031', name: 'Lecteur code-barres sans fil', category: 'Équipement', type: 'PHYSICAL_PRODUCT', purchase: 65000, selling: 92000, stock: 7, threshold: 12 },
+    { sku: 'NX-SE-009', name: 'Abonnement support annuel', category: 'Services', type: 'CONSULTING_SERVICE', purchase: 0, selling: 240000, stock: 99, threshold: 0 },
+    { sku: 'NX-AC-023', name: 'Station d’accueil USB-C', category: 'Accessoires', type: 'PHYSICAL_PRODUCT', purchase: 55000, selling: 78000, stock: 26, threshold: 10 },
   ];
 
   for (const p of productsData) {
@@ -211,10 +211,10 @@ async function main() {
 
   // 7. Ventes & Factures Réelles
   const salesData = [
-    { ref: 'VTE-2025-0482', inv: 'FAC-2025-0382', client: createdClients[0], total: 2450000, paid: 2450000, status: SaleStatus.PAYEE },
-    { ref: 'VTE-2025-0481', inv: 'FAC-2025-0381', client: createdClients[1], total: 875000, paid: 300000, status: SaleStatus.PARTIELLEMENT_PAYEE },
-    { ref: 'VTE-2025-0480', inv: 'FAC-2025-0380', client: createdClients[2], total: 4125000, paid: 4125000, status: SaleStatus.PAYEE },
-    { ref: 'VTE-2025-0478', inv: 'FAC-2025-0378', client: createdClients[4], total: 1380000, paid: 0, status: SaleStatus.CONFIRMEE },
+    { ref: 'VTE-2025-0482', inv: 'FAC-2025-0382', client: createdClients[0], total: 2450000, paid: 2450000, status: 'PAYEE' },
+    { ref: 'VTE-2025-0481', inv: 'FAC-2025-0381', client: createdClients[1], total: 875000, paid: 300000, status: 'PARTIELLEMENT_PAYEE' },
+    { ref: 'VTE-2025-0480', inv: 'FAC-2025-0380', client: createdClients[2], total: 4125000, paid: 4125000, status: 'PAYEE' },
+    { ref: 'VTE-2025-0478', inv: 'FAC-2025-0378', client: createdClients[4], total: 1380000, paid: 0, status: 'CONFIRMEE' },
   ];
 
   for (const s of salesData) {
@@ -365,7 +365,7 @@ async function main() {
       name: 'Koffi Mensah',
       email: 'koffi.mensah@nexora.com',
       passwordHash: defaultPw,
-      role: UserRole.MANAGER,
+      role: 'MANAGER',
       active: true,
     },
   });
@@ -377,13 +377,26 @@ async function main() {
       name: 'Fatou Sow',
       email: 'fatou.sow@nexora.com',
       passwordHash: defaultPw,
-      role: UserRole.EMPLOYEE,
+      role: 'EMPLOYEE',
+      active: true,
+    },
+  });
+
+  const collabPw = await hashPassword('CollabGooglePassword123!');
+  await prisma.user.upsert({
+    where: { email: 'collab.google@entreprise-demo.com' },
+    update: {},
+    create: {
+      name: 'Collaborateur Google',
+      email: 'collab.google@entreprise-demo.com',
+      passwordHash: collabPw,
+      role: 'ADMIN',
       active: true,
     },
   });
   console.log(`✅ [SEED] Équipe et collaborateurs enregistrés.`);
 
-  console.log('🎉 [SEED] Base de données PostgreSQL nexora initialisée avec succès !');
+  console.log('🎉 [SEED] Base de données SQLite nexora.db initialisée avec succès !');
 }
 
 main()

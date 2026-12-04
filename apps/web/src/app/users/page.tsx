@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ShieldCheck, UserPlus, KeyRound } from 'lucide-react';
 import { AuditLogViewer } from '@/components/audit/audit-log-viewer';
+import { parseAuditDetails } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export default async function UsersPage() {
     entityId: l.entityId,
     createdAt: l.createdAt.toISOString(),
     ipAddress: l.ipAddress,
-    details: l.details,
+    details: parseAuditDetails(l.details),
     user: l.user ? { name: l.user.name, email: l.user.email, role: l.user.role } : undefined,
   }));
 

@@ -2,7 +2,7 @@
   "name": "nexora",
   "version": "1.0.0",
   "private": true,
-  "description": "NEXORA - ERP & Gestion Commerciale Fullstack Next.js 14 App Router + PostgreSQL 18",
+  "description": "NEXORA - ERP & Gestion Commerciale Fullstack Next.js 14 App Router + SQLite + Electron Desktop",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -12,10 +12,15 @@
     "build": "npm --workspace=@nexora/web run build",
     "start": "npm --workspace=@nexora/web run start",
     "lint": "npm --workspace=@nexora/web run lint",
+    "desktop:prepare": "npm --workspace=@nexora/desktop run prepare:web",
+    "desktop:dev": "npm --workspace=@nexora/desktop run dev",
+    "desktop:pack": "npm --workspace=@nexora/desktop run pack",
+    "desktop:build": "npm --workspace=@nexora/desktop run build:win",
     "test": "node scripts/test-all-features.mjs",
     "test:all": "node scripts/test-all-features.mjs",
     "prisma:generate": "npx prisma generate --schema=apps/web/prisma/schema.prisma",
     "prisma:migrate": "npx prisma migrate dev --schema=apps/web/prisma/schema.prisma",
+    "prisma:seed": "npx ts-node --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\"}\" apps/web/prisma/seed.ts",
     "prisma:studio": "npx prisma studio --schema=apps/web/prisma/schema.prisma"
   },
   "keywords": [

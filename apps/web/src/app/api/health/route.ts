@@ -7,13 +7,13 @@ export async function GET() {
     return NextResponse.json({
       status: 'UP',
       architecture: 'Next.js 14 App Router + TypeScript',
-      database: 'PostgreSQL 18 connected',
+      database: 'SQLite Local connected',
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
     return NextResponse.json({
       status: 'DEGRADED',
-      database: 'PostgreSQL connection failed',
+      database: 'SQLite connection failed',
       error: (error as Error).message,
     }, { status: 500 });
   }

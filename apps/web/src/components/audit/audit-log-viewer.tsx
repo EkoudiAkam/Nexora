@@ -56,7 +56,7 @@ export function AuditLogViewer({ logs }: { logs: AuditItem[] }) {
       return (
         <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 gap-1 text-[10px]">
           <Database className="w-3 h-3 text-emerald-600" />
-          Sauvegarde Base PostgreSQL
+          Sauvegarde Base SQLite
         </Badge>
       );
     }

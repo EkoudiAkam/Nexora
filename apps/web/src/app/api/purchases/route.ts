@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, getUserScopeFilter } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    const scope = getUserScopeFilter(user);
+
     const purchases = await prisma.purchaseOrder.findMany({
+      where: scope,
       include: {
         supplier: true,
         items: true,
@@ -18,6 +23,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const { supplierId, items } = await req.json();
     if (!supplierId || !items || !items.length) {
       return NextResponse.json({ error: 'Fournisseur et articles requis' }, { status: 400 });
@@ -40,6 +46,7 @@ export async function POST(req: Request) {
 
     const purchase = await prisma.purchaseOrder.create({
       data: {
+        userId: user?.id || null,
         reference,
         supplierId,
         totalAmount,

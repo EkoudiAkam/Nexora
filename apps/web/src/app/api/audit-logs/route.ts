@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { parseAuditDetails } from '@/lib/audit';
 
 export async function GET() {
   try {
@@ -19,7 +20,12 @@ export async function GET() {
       take: 100,
     });
 
-    return NextResponse.json({ logs });
+    const formattedLogs = logs.map((l) => ({
+      ...l,
+      details: parseAuditDetails(l.details),
+    }));
+
+    return NextResponse.json({ logs: formattedLogs });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 500 });
   }

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getUserScopeFilter, isDemoAccount, getCompanySettingsForUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { DashboardClient } from './dashboard-client';
 
@@ -11,32 +11,44 @@ export default async function DashboardPage() {
     redirect('/login');
   }
 
-  // Requêtes directes PostgreSQL 18
+  const isDemo = isDemoAccount(user.email);
+  const userScope = getUserScopeFilter(user);
+
+  // Requêtes directes PostgreSQL 18 scopées selon l'utilisateur ou le compte démo
   const [sales, payments, expenses, subscriptions, products, quotes, settings] = await Promise.all([
     prisma.sale.findMany({
+      where: userScope,
       include: { customer: true, items: true },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
-    prisma.payment.findMany(),
-    prisma.expense.findMany(),
+    prisma.payment.findMany({
+      where: userScope,
+    }),
+    prisma.expense.findMany({
+      where: userScope,
+    }),
     prisma.subscriptionAssignment.findMany({
+      where: isDemo ? undefined : { customer: { userId: user.id } },
       include: { customer: true, account: { include: { service: true } } },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
     prisma.product.findMany({
+      where: userScope,
       orderBy: { name: 'asc' },
     }),
     prisma.quote.findMany({
+      where: userScope,
       include: { customer: true },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
-    prisma.companySettings.findFirst(),
+    getCompanySettingsForUser(user),
   ]);
 
   const allSales = await prisma.sale.findMany({
+    where: userScope,
     include: { items: true },
   });
   const revenue = allSales.reduce((acc, s) => acc + Number(s.totalTTC), 0);
@@ -84,6 +96,7 @@ export default async function DashboardPage() {
   return (
     <DashboardClient 
       userName={user.name}
+      isDemo={isDemo}
       kpis={kpis}
       chartData={chartData}
       sales={JSON.parse(JSON.stringify(sales))}
@@ -91,6 +104,7 @@ export default async function DashboardPage() {
       products={JSON.parse(JSON.stringify(products))}
       quotes={JSON.parse(JSON.stringify(quotes))}
       businessType={settings?.businessType || 'HYBRID'}
+      companyName={settings?.businessName}
       enableInventory={settings?.enableInventory ?? true}
       enableDigitalSubs={settings?.enableDigitalSubs ?? true}
     />

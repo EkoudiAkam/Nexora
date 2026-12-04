@@ -32,6 +32,8 @@ import { formatFCFA, formatNumber } from '@/lib/utils';
 
 interface DashboardClientProps {
   userName: string;
+  isDemo?: boolean;
+  companyName?: string;
   kpis: {
     revenue: number;
     receipts: number;
@@ -51,6 +53,8 @@ interface DashboardClientProps {
 
 export function DashboardClient({
   userName,
+  isDemo = false,
+  companyName,
   kpis,
   sales,
   subscriptions,
@@ -88,6 +92,23 @@ export function DashboardClient({
     (acc, q) => acc + Number(q.totalTTC || 0),
     0
   );
+
+  // Calcul dynamique de la répartition du CA par pôle d'activité
+  const physicalSalesTTC = sales.reduce((acc, s) => {
+    return acc + (s.items || []).filter((it: any) => it.productId).reduce((sum: number, it: any) => sum + Number(it.totalTTC || 0), 0);
+  }, 0);
+
+  const digitalSalesTTC = sales.reduce((acc, s) => {
+    return acc + (s.items || []).filter((it: any) => it.digitalServiceId).reduce((sum: number, it: any) => sum + Number(it.totalTTC || 0), 0);
+  }, 0);
+
+  const pctPhysical = kpis.revenue > 0 ? Math.round((physicalSalesTTC / kpis.revenue) * 100) : (isDemo ? 42 : 0);
+  const pctDigital = kpis.revenue > 0 ? Math.round((digitalSalesTTC / kpis.revenue) * 100) : (isDemo ? 34 : 0);
+  const pctConsulting = kpis.revenue > 0 ? Math.max(0, 100 - (pctPhysical + pctDigital)) : (isDemo ? 24 : 0);
+
+  const consolidatedMargin = kpis.revenue > 0 
+    ? Math.max(0, Math.round(((kpis.revenue - kpis.expenses) / kpis.revenue) * 1000) / 10)
+    : (isDemo ? 68.4 : 0);
 
   // Tooltip personnalisé pour Recharts
   const CustomTooltip = ({ active, payload, label }: any) => {
@@ -204,10 +225,16 @@ export function DashboardClient({
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+12,8 % vs préc.</span>
-              </div>
+              {isDemo ? (
+                <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>+12,8 % vs préc.</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  <span>{kpis.revenue > 0 ? 'Activité enregistrée' : 'Nouvel exercice (0 FCFA)'}</span>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -219,10 +246,16 @@ export function DashboardClient({
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+8,4 % vs préc.</span>
-              </div>
+              {isDemo ? (
+                <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>+8,4 % vs préc.</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  <span>{kpis.receipts > 0 ? 'Règlements encaissés' : '0 encaissement'}</span>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -234,10 +267,16 @@ export function DashboardClient({
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+6,2 % vs préc.</span>
-              </div>
+              {isDemo ? (
+                <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>+6,2 % vs préc.</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                  <span>{kpis.salesCount > 0 ? `${formatNumber(kpis.salesCount)} opération(s)` : 'Prêt pour la 1ère facture'}</span>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -408,7 +447,9 @@ export function DashboardClient({
             <CardHeader className="p-4 pb-2">
               <div className="text-xs text-slate-500 font-medium">Taux de Conversion Devis</div>
               <CardTitle className="text-xl font-bold text-slate-900 mt-1">
-                78 %
+                {quotes.length > 0
+                  ? `${Math.round((quotes.filter((q) => q.status === 'CONVERTI' || q.status === 'ACCEPTE').length / quotes.length) * 100)} %`
+                  : '0 %'}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-4 pt-0 text-[11px] text-slate-500">
@@ -494,10 +535,10 @@ export function DashboardClient({
                     <Package className="w-3.5 h-3.5 text-indigo-600" />
                     Commerce Physique & Stocks
                   </span>
-                  <span className="text-indigo-600 font-semibold">42%</span>
+                  <span className="text-indigo-600 font-semibold">{pctPhysical}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className="h-full bg-indigo-600 rounded-full" style={{ width: '42%' }}></div>
+                  <div className="h-full bg-indigo-600 rounded-full transition-all duration-500" style={{ width: `${pctPhysical}%` }}></div>
                 </div>
               </div>
 
@@ -507,10 +548,10 @@ export function DashboardClient({
                     <Layers className="w-3.5 h-3.5 text-purple-600" />
                     Abonnements Numériques (AES)
                   </span>
-                  <span className="text-purple-600 font-semibold">34%</span>
+                  <span className="text-purple-600 font-semibold">{pctDigital}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className="h-full bg-purple-600 rounded-full" style={{ width: '34%' }}></div>
+                  <div className="h-full bg-purple-600 rounded-full transition-all duration-500" style={{ width: `${pctDigital}%` }}></div>
                 </div>
               </div>
 
@@ -520,17 +561,17 @@ export function DashboardClient({
                     <Briefcase className="w-3.5 h-3.5 text-blue-600" />
                     Prestations & Conseil
                   </span>
-                  <span className="text-blue-600 font-semibold">24%</span>
+                  <span className="text-blue-600 font-semibold">{pctConsulting}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className="h-full bg-blue-600 rounded-full" style={{ width: '24%' }}></div>
+                  <div className="h-full bg-blue-600 rounded-full transition-all duration-500" style={{ width: `${pctConsulting}%` }}></div>
                 </div>
               </div>
             </div>
 
             <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
               <span>Marge commerciale consolidée :</span>
-              <span className="font-semibold text-slate-900 text-xs tabular-nums">68.4 %</span>
+              <span className="font-semibold text-slate-900 text-xs tabular-nums">{consolidatedMargin} %</span>
             </div>
           </CardContent>
         </Card>
@@ -545,7 +586,7 @@ export function DashboardClient({
               Dernières Ventes & Factures Commerciales
             </CardTitle>
             <div className="text-xs text-slate-500 mt-0.5">
-              Historique récent synchronisé directement avec la base PostgreSQL 18.
+              Historique récent synchronisé directement avec la base SQLite locale.
             </div>
           </div>
           <Link href="/sales">

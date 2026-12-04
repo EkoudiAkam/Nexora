@@ -4,29 +4,37 @@ import * as XLSX from 'xlsx';
 // @ts-ignore
 import PDFDocument from 'pdfkit/js/pdfkit.standalone.js';
 import { formatFCFA } from '@/lib/utils';
+import { getCurrentUser, getUserScopeFilter, getCompanySettingsForUser } from '@/lib/auth';
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const format = searchParams.get('format') || 'excel';
 
+    const user = await getCurrentUser();
+    const scope = getUserScopeFilter(user);
+
     const [sales, payments, expenses, products, company] = await Promise.all([
       prisma.sale.findMany({
+        where: scope,
         include: { customer: true, items: true },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.payment.findMany({
+        where: scope,
         include: { sale: { include: { customer: true } } },
         orderBy: { paidAt: 'desc' },
       }),
       prisma.expense.findMany({
+        where: scope,
         include: { supplier: true },
         orderBy: { expenseDate: 'desc' },
       }),
       prisma.product.findMany({
+        where: scope,
         orderBy: { name: 'asc' },
       }),
-      prisma.companySettings.findFirst(),
+      getCompanySettingsForUser(user),
     ]);
 
     const totalRevenue = sales.reduce((acc, s) => acc + Number(s.totalTTC), 0);

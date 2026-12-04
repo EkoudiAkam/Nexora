@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, isDemoAccount } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    const isDemo = isDemoAccount(user?.email);
+
     const sales = await prisma.sale.findMany({
+      where: isDemo ? undefined : { userId: user?.id },
       include: {
         customer: true,
         items: true,
@@ -40,7 +45,9 @@ export async function POST(req: Request) {
       );
     }
 
+    const user = await getCurrentUser();
     const adminUser = await prisma.user.findFirst();
+    const userId = user?.id || adminUser?.id || '';
     const count = await prisma.sale.count();
     const reference = `VTE-2025-${String(count + 1).padStart(4, '0')}`;
     const invoiceNumber = `FAC-2025-${String(count + 1).padStart(4, '0')}`;
@@ -73,7 +80,7 @@ export async function POST(req: Request) {
           reference,
           invoiceNumber,
           customerId,
-          userId: adminUser?.id || '',
+          userId,
           subtotalHT,
           taxAmount,
           totalTTC,

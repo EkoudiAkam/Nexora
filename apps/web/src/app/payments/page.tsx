@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getUserScopeFilter } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { PaymentsClient } from './payments-client';
 
@@ -9,8 +9,11 @@ export default async function PaymentsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
+  const scope = getUserScopeFilter(user);
+
   const [payments, expenses] = await Promise.all([
     prisma.payment.findMany({
+      where: scope,
       include: {
         sale: { include: { customer: true } },
         user: true,
@@ -18,6 +21,7 @@ export default async function PaymentsPage() {
       orderBy: { paidAt: 'desc' },
     }),
     prisma.expense.findMany({
+      where: scope,
       include: {
         supplier: true,
         user: true,

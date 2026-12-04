@@ -55,9 +55,10 @@ export async function POST(req: Request) {
       permissions: user.permissions.map((p: any) => p.permission.code),
     });
 
+    const isHttps = req.headers.get('x-forwarded-proto') === 'https';
     response.cookies.set('nexora_session', rawToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
       sameSite: 'lax',
       path: '/',
       maxAge: 7 * 24 * 60 * 60,

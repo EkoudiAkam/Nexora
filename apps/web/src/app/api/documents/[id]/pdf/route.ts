@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, getCompanySettingsForUser } from '@/lib/auth';
 import { generateInvoicePDF } from '@/lib/pdf-generator';
 
 export async function GET(
@@ -24,7 +25,8 @@ export async function GET(
       },
     });
 
-    const company = await prisma.companySettings.findFirst();
+    const user = await getCurrentUser();
+    const company = await getCompanySettingsForUser(user);
     const companyInfo = {
       businessName: company?.businessName || 'NEXORA Entreprise',
       legalName: company?.legalName || company?.businessName || 'NEXORA Entreprise',

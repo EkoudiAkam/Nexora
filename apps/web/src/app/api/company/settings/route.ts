@@ -1,22 +1,11 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getCurrentUser, getCompanySettingsForUser, isDemoAccount } from '@/lib/auth';
 
 export async function GET() {
   try {
-    let settings = await prisma.companySettings.findFirst();
-    if (!settings) {
-      settings = await prisma.companySettings.create({
-        data: {
-          businessName: 'Entreprise Demo',
-          currency: 'FCFA',
-          businessType: 'HYBRID',
-          enableInventory: true,
-          enableDigitalSubs: true,
-          enablePurchases: true,
-          enableQuotes: true,
-        },
-      });
-    }
+    const user = await getCurrentUser();
+    const settings = await getCompanySettingsForUser(user);
     return NextResponse.json(settings);
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 500 });
@@ -25,8 +14,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
     const body = await req.json();
-    const settings = await prisma.companySettings.findFirst();
+    const isDemo = isDemoAccount(user?.email);
+
+    let settings = user && !isDemo
+      ? await prisma.companySettings.findFirst({ where: { userId: user.id } })
+      : await prisma.companySettings.findFirst({ where: { userId: null } });
+
     const updated = settings
       ? await prisma.companySettings.update({
           where: { id: settings.id },
@@ -34,7 +29,8 @@ export async function POST(req: Request) {
         })
       : await prisma.companySettings.create({
           data: {
-            businessName: 'Entreprise Demo',
+            userId: !isDemo && user?.id ? user.id : null,
+            businessName: 'Mon Entreprise',
             currency: 'FCFA',
             businessType: 'HYBRID',
             enableInventory: true,

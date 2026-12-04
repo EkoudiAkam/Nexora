@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { formatFCFA } from '@/lib/utils';
+import { recordAuditLog } from '@/lib/audit';
 
 export async function POST(req: Request) {
   try {
@@ -208,24 +209,22 @@ export async function POST(req: Request) {
       }
     }
 
-    // Traçabilité inaltérable dans l'AuditLog PostgreSQL
+    // Traçabilité inaltérable dans l'AuditLog SQLite
     const adminUser = user || (await prisma.user.findFirst());
     if (adminUser?.id) {
-      await prisma.auditLog.create({
-        data: {
-          action: 'EMAIL_DISPATCHED',
-          entity: 'Notification',
-          entityId: entityId || 'GLOBAL',
-          details: {
-            type,
-            recipientEmail,
-            recipientName,
-            subject: emailSubject,
-            category,
-            timestamp: new Date().toISOString(),
-          },
-          userId: adminUser.id,
+      await recordAuditLog({
+        action: 'EMAIL_DISPATCHED',
+        entity: 'Notification',
+        entityId: entityId || 'GLOBAL',
+        details: {
+          type,
+          recipientEmail,
+          recipientName,
+          subject: emailSubject,
+          category,
+          timestamp: new Date().toISOString(),
         },
+        userId: adminUser.id,
       });
     }
 
