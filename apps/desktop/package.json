@@ -1,5 +1,5 @@
 {
-  "name": "@nexora/desktop",
+  "name": "nexora-erp",
   "version": "1.0.0",
   "private": true,
   "description": "NEXORA ERP - Application Desktop Windows (Electron + Next.js + SQLite)",
@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "electron": "33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.nexora.erp",
@@ -24,6 +24,7 @@
     "electronDist": "../../node_modules/electron/dist",
     "npmRebuild": false,
     "asar": true,
+    "afterPack": "scripts/after-pack.cjs",
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -37,18 +38,12 @@
     ],
     "extraResources": [
       {
-        "from": "bundle/standalone",
-        "to": "standalone",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
         "from": "bundle/nexora-template.db",
         "to": "nexora-template.db"
       }
     ],
     "win": {
+      "executableName": "NEXORA ERP",
       "target": [
         {
           "target": "nsis",
@@ -66,11 +61,12 @@
       "icon": "assets/icon.ico"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "NEXORA ERP",
+      "runAfterFinish": true,
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "artifactName": "NEXORA-Setup-${version}.${ext}"
