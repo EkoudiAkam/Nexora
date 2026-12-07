@@ -1,239 +1,218 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
-import { formatFCFA } from '@/lib/utils';
+import { getCurrentUser, getCompanySettingsForUser } from '@/lib/auth';
 import { recordAuditLog } from '@/lib/audit';
+import { generateInvoicePDF } from '@/lib/pdf-generator';
+import { sendNexoraMail } from '@/lib/mailer';
+import { formatFCFA } from '@/lib/utils';
+
+type EmailType = 'REPORT_DIGEST' | 'CUSTOMER_INVOICE' | 'CUSTOMER_QUOTE' | 'SUBSCRIPTION_EXPIRY';
+
+function escapeHtml(text: string): string {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
-    const { 
-      type, 
-      recipientEmail, 
-      recipientName, 
-      subject, 
-      message, 
-      entityId 
-    } = await req.json();
+    const { recipientEmail, type, entityId, customMessage } = await req.json();
 
-    if (!recipientEmail || !type) {
-      return NextResponse.json(
-        { error: 'Email du destinataire et type d’envoi requis.' }, 
-        { status: 400 }
-      );
+    if (!recipientEmail || !String(recipientEmail).includes('@')) {
+      return NextResponse.json({ error: 'Adresse email destinataire valide requise' }, { status: 400 });
     }
 
-    const company = await prisma.companySettings.findFirst();
+    const company = await getCompanySettingsForUser(user);
     const companyName = company?.businessName || 'NEXORA Entreprise';
+    const currency = company?.currency || 'FCFA';
+    const emailType: EmailType = type || 'REPORT_DIGEST';
 
-    // Construction du modèle d'email selon l'activité métier
-    let emailSubject = subject;
-    let htmlContent = '';
-    let category = 'NOTIFICATION';
+    let subject = `[${companyName}] Notification`;
+    let htmlBody = '';
+    const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [];
 
-    switch (type) {
-      case 'REPORT_DIGEST': {
-        category = 'FINANCE';
-        emailSubject = emailSubject || `[NEXORA] Synthèse d’Activité & Bilan de Trésorerie — ${companyName}`;
-        
-        // Calcul des métriques récentes
-        const [sales, payments, expenses] = await Promise.all([
-          prisma.sale.findMany(),
-          prisma.payment.findMany(),
-          prisma.expense.findMany(),
-        ]);
-        const totalRevenue = sales.reduce((acc, s) => acc + Number(s.totalTTC), 0);
-        const totalReceipts = payments.reduce((acc, p) => acc + Number(p.amount), 0);
-        const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount), 0);
-        const netCashflow = totalReceipts - totalExpenses;
+    if (emailType === 'CUSTOMER_INVOICE' && entityId) {
+      const sale = await prisma.sale.findFirst({
+        where: { OR: [{ id: entityId }, { reference: entityId }, { invoiceNumber: entityId }] },
+        include: { customer: true, items: true },
+      });
 
-        htmlContent = `
-          <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-            <div style="background-color: #4f46e5; padding: 24px; color: white;">
-              <h2 style="margin: 0; font-size: 20px;">Synthèse Périodique de Gestion</h2>
-              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">${companyName} — Consolidation ERP en FCFA</p>
-            </div>
-            <div style="padding: 24px;">
-              <p style="font-size: 14px; margin-top: 0;">Bonjour <strong>${recipientName || 'Direction'}</strong>,</p>
-              <p style="font-size: 13px; color: #64748b; line-height: 1.5;">Voici le point financier arrêté à ce jour :</p>
-              
-              <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
-                <tr style="border-bottom: 1px solid #f1f5f9;">
-                  <td style="padding: 10px 0; color: #64748b;">Chiffre d’Affaires Facturé</td>
-                  <td style="padding: 10px 0; font-weight: bold; text-align: right;">${formatFCFA(totalRevenue)}</td>
-                </tr>
-                <tr style="border-bottom: 1px solid #f1f5f9;">
-                  <td style="padding: 10px 0; color: #64748b;">Encaissements Réels Reçus</td>
-                  <td style="padding: 10px 0; font-weight: bold; color: #16a34a; text-align: right;">${formatFCFA(totalReceipts)}</td>
-                </tr>
-                <tr style="border-bottom: 1px solid #f1f5f9;">
-                  <td style="padding: 10px 0; color: #64748b;">Dépenses & Charges Payées</td>
-                  <td style="padding: 10px 0; font-weight: bold; color: #dc2626; text-align: right;">${formatFCFA(totalExpenses)}</td>
-                </tr>
-                <tr style="border-top: 2px solid #e2e8f0;">
-                  <td style="padding: 12px 0; font-weight: bold;">Solde Net Disponible</td>
-                  <td style="padding: 12px 0; font-weight: bold; font-size: 15px; color: #4f46e5; text-align: right;">${formatFCFA(netCashflow)}</td>
-                </tr>
-              </table>
+      const ref = sale?.invoiceNumber || sale?.reference || entityId;
+      subject = `Facture ${ref} — ${companyName}`;
+      const customerName = escapeHtml(sale?.customer?.name || 'Cher(e) client(e)');
+      const total = sale ? formatFCFA(Number(sale.totalTTC)) : '—';
+      const remaining = sale ? formatFCFA(Number(sale.remainingBalance)) : '0 FCFA';
 
-              ${message ? `<div style="background-color: #f8fafc; padding: 12px; border-radius: 8px; font-size: 12px; color: #475569; margin: 16px 0;"><strong>Note interne :</strong> ${message}</div>` : ''}
-
-              <p style="font-size: 12px; color: #94a3b8; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
-                Ce relevé automatique est extrait du grand livre informatique de votre instance NEXORA.
-              </p>
-            </div>
+      htmlBody = `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+          <div style="background:#4f46e5;color:#fff;padding:24px;">
+            <h2 style="margin:0;font-size:18px;">${escapeHtml(companyName)}</h2>
+            <p style="margin:6px 0 0;opacity:0.9;font-size:13px;">Facture commerciale ${escapeHtml(ref)}</p>
           </div>
-        `;
-        break;
-      }
-
-      case 'CUSTOMER_INVOICE': {
-        category = 'COMMERCE';
-        const sale = entityId ? await prisma.sale.findUnique({ where: { id: entityId }, include: { customer: true } }) : null;
-        const invoiceRef = sale?.invoiceNumber || sale?.reference || 'Facture';
-        emailSubject = emailSubject || `Votre facture commerciale ${invoiceRef} — ${companyName}`;
-
-        htmlContent = `
-          <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-            <div style="background-color: #4f46e5; padding: 24px; color: white;">
-              <h2 style="margin: 0; font-size: 20px;">Facture Commerciale Dématérialisée</h2>
-              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Réf : ${invoiceRef}</p>
+          <div style="padding:24px;color:#1e293b;font-size:14px;line-height:1.6;">
+            <p>Bonjour <strong>${customerName}</strong>,</p>
+            <p>${customMessage ? escapeHtml(customMessage) : 'Veuillez trouver ci-joint votre facture détaillée.'}</p>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:16px 0;">
+              <p style="margin:0 0 6px;"><strong>Référence :</strong> ${escapeHtml(ref)}</p>
+              <p style="margin:0 0 6px;"><strong>Montant TTC :</strong> ${total}</p>
+              <p style="margin:0;"><strong>Reste à régler :</strong> ${remaining}</p>
             </div>
-            <div style="padding: 24px;">
-              <p style="font-size: 14px; margin-top: 0;">Cher(ère) <strong>${recipientName || sale?.customer?.name || 'Client'}</strong>,</p>
-              <p style="font-size: 13px; color: #64748b; line-height: 1.5;">
-                Nous vous remercions pour votre confiance. Vous trouverez ci-joint les détails de votre facture émise par <strong>${companyName}</strong>.
-              </p>
-
-              ${sale ? `
-              <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 13px;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                  <span style="color: #64748b;">Montant Total TTC :</span>
-                  <strong style="color: #0f172a;">${formatFCFA(Number(sale.totalTTC))}</strong>
-                </div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                  <span style="color: #64748b;">Montant Réglé :</span>
-                  <span style="color: #16a34a; font-weight: bold;">${formatFCFA(Number(sale.paidAmount))}</span>
-                </div>
-                <div style="display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 8px;">
-                  <span style="color: #64748b;">Solde Restant Dû :</span>
-                  <strong style="color: ${Number(sale.remainingBalance) > 0 ? '#dc2626' : '#16a34a'};">${formatFCFA(Number(sale.remainingBalance))}</strong>
-                </div>
-              </div>` : ''}
-
-              ${message ? `<p style="font-size: 13px; color: #334155;">${message}</p>` : ''}
-
-              <p style="font-size: 12px; color: #94a3b8; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
-                Facture conforme aux normes du Système Comptable OHADA (SYSCOHADA). Pour toute question, contactez notre service client.
-              </p>
-            </div>
+            <p style="color:#64748b;font-size:12px;margin-top:24px;">Cordialement,<br/>L'équipe ${escapeHtml(companyName)}</p>
           </div>
-        `;
-        break;
+        </div>
+      `;
+
+      if (sale) {
+        try {
+          const pdfBuffer = await generateInvoicePDF(
+            {
+              reference: sale.reference,
+              invoiceNumber: sale.invoiceNumber || sale.reference,
+              createdAt: sale.createdAt,
+              dueDate: sale.dueDate,
+              status: sale.status,
+              subtotalHT: Number(sale.subtotalHT),
+              taxAmount: Number(sale.taxAmount),
+              totalTTC: Number(sale.totalTTC),
+              paidAmount: Number(sale.paidAmount),
+              remainingBalance: Number(sale.remainingBalance),
+              notes: sale.notes,
+              customer: sale.customer,
+              items: sale.items.map((it) => ({
+                productName: it.productName,
+                quantity: Number(it.quantity),
+                unitPrice: Number(it.unitPrice),
+                totalHT: Number(it.totalHT),
+                totalTTC: Number(it.totalTTC),
+              })),
+            },
+            {
+              businessName: companyName,
+              legalName: company?.legalName || companyName,
+              phone: company?.phone,
+              email: company?.email,
+              address: company?.address,
+              taxId: company?.taxId,
+              currency,
+            }
+          );
+          attachments.push({
+            filename: `${ref}.pdf`,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          });
+        } catch {
+          // Ne pas bloquer l'envoi email si le PDF échoue
+        }
       }
-
-      case 'CUSTOMER_QUOTE': {
-        category = 'CONSULTING';
-        const quote = entityId ? await prisma.quote.findUnique({ where: { id: entityId }, include: { customer: true } }) : null;
-        const quoteRef = quote?.reference || 'Devis';
-        emailSubject = emailSubject || `Proposition Commerciale & Devis ${quoteRef} — ${companyName}`;
-
-        htmlContent = `
-          <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-            <div style="background-color: #2563eb; padding: 24px; color: white;">
-              <h2 style="margin: 0; font-size: 20px;">Proposition Commerciale & Devis</h2>
-              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Réf : ${quoteRef}</p>
-            </div>
-            <div style="padding: 24px;">
-              <p style="font-size: 14px; margin-top: 0;">Cher(ère) <strong>${recipientName || quote?.customer?.name || 'Partenaire'}</strong>,</p>
-              <p style="font-size: 13px; color: #64748b; line-height: 1.5;">
-                Suite à nos échanges, nous avons le plaisir de vous transmettre notre proposition d’intervention et devis d'honoraires.
-              </p>
-
-              ${quote ? `
-              <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 13px;">
-                <div style="margin-bottom: 8px;">
-                  <span style="color: #64748b;">Montant Total Estimé (TTC) :</span>
-                  <strong style="color: #2563eb; font-size: 16px; margin-left: 8px;">${formatFCFA(Number(quote.totalTTC))}</strong>
-                </div>
-                <div style="font-size: 12px; color: #64748b;">
-                  Validité de l'offre : 30 jours à compter de la date d’émission.
-                </div>
-              </div>` : ''}
-
-              ${message ? `<p style="font-size: 13px; color: #334155;">${message}</p>` : ''}
-
-              <p style="font-size: 12px; color: #94a3b8; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
-                Ce devis est convertible en commande ferme dès validation conjointe.
-              </p>
-            </div>
+    } else if (emailType === 'CUSTOMER_QUOTE' && entityId) {
+      const quote = await prisma.quote.findFirst({
+        where: { OR: [{ id: entityId }, { reference: entityId }] },
+        include: { customer: true, items: true },
+      });
+      const ref = quote?.reference || entityId;
+      subject = `Devis commercial ${ref} — ${companyName}`;
+      htmlBody = `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+          <div style="background:#0f172a;color:#fff;padding:24px;">
+            <h2 style="margin:0;font-size:18px;">${escapeHtml(companyName)}</h2>
+            <p style="margin:6px 0 0;opacity:0.85;font-size:13px;">Proposition commerciale ${escapeHtml(ref)}</p>
           </div>
-        `;
-        break;
-      }
-
-      case 'SUBSCRIPTION_EXPIRY': {
-        category = 'DIGITAL_SERVICES';
-        emailSubject = emailSubject || `[Rappel d'échéance] Renouvellement de votre licence — ${companyName}`;
-
-        htmlContent = `
-          <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-            <div style="background-color: #7c3aed; padding: 24px; color: white;">
-              <h2 style="margin: 0; font-size: 20px;">Notification de Licence & Service</h2>
-              <p style="margin: 4px 0 0; font-size: 13px; opacity: 0.9;">Abonnement récurrent</p>
+          <div style="padding:24px;color:#1e293b;font-size:14px;line-height:1.6;">
+            <p>Bonjour <strong>${escapeHtml(quote?.customer?.name || 'Cher(e) client(e)')}</strong>,</p>
+            <p>${customMessage ? escapeHtml(customMessage) : 'Nous avons le plaisir de vous transmettre notre devis commercial.'}</p>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:16px 0;">
+              <p style="margin:0 0 6px;"><strong>Référence Devis :</strong> ${escapeHtml(ref)}</p>
+              <p style="margin:0;"><strong>Montant estimatif :</strong> ${quote ? formatFCFA(Number(quote.totalTTC)) : '—'}</p>
             </div>
-            <div style="padding: 24px;">
-              <p style="font-size: 14px; margin-top: 0;">Bonjour <strong>${recipientName || 'Abonné'}</strong>,</p>
-              <p style="font-size: 13px; color: #64748b; line-height: 1.5;">
-                Votre licence de service souscrite auprès de <strong>${companyName}</strong> arrive prochainement à son terme.
-              </p>
-
-              <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 16px; margin: 16px 0; font-size: 13px; color: #581c87;">
-                <strong>Continuité de service :</strong> Afin d'éviter toute interruption de vos accès professionnels, nous vous invitons à confirmer le renouvellement de votre abonnement.
-              </div>
-
-              ${message ? `<p style="font-size: 13px; color: #334155;">${message}</p>` : ''}
-
-              <p style="font-size: 12px; color: #94a3b8; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
-                Vos accès sont protégés par le coffre-fort numérique de votre entreprise.
-              </p>
-            </div>
+            <p style="color:#64748b;font-size:12px;">Cordialement,<br/>${escapeHtml(companyName)}</p>
           </div>
-        `;
-        break;
-      }
-
-      default: {
-        emailSubject = emailSubject || `Notification de gestion — ${companyName}`;
-        htmlContent = `<p>${message || 'Notification système'}</p>`;
-      }
+        </div>
+      `;
+    } else if (emailType === 'SUBSCRIPTION_EXPIRY') {
+      const sub = entityId
+        ? await prisma.subscriptionAssignment.findUnique({
+            where: { id: entityId },
+            include: { customer: true, digitalService: true, account: { include: { service: true } } },
+          })
+        : null;
+      const serviceTitle = sub?.serviceName || sub?.digitalService?.name || sub?.account?.service?.name || 'Abonnement';
+      const expiryStr = sub?.endDate ? new Date(sub.endDate).toLocaleDateString('fr-FR') : 'prochainement';
+      subject = `Rappel d'échéance : ${serviceTitle} — ${companyName}`;
+      htmlBody = `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+          <div style="background:#d97706;color:#fff;padding:24px;">
+            <h2 style="margin:0;font-size:18px;">Rappel de renouvellement</h2>
+            <p style="margin:6px 0 0;font-size:13px;">${escapeHtml(companyName)} · ${escapeHtml(serviceTitle)}</p>
+          </div>
+          <div style="padding:24px;color:#1e293b;font-size:14px;line-height:1.6;">
+            <p>Bonjour <strong>${escapeHtml(sub?.customer?.name || 'Cher(e) client(e)')}</strong>,</p>
+            <p>${customMessage ? escapeHtml(customMessage) : `Votre abonnement <strong>${escapeHtml(serviceTitle)}</strong> arrive à expiration le <strong>${escapeHtml(expiryStr)}</strong>.`}</p>
+            <p>N'hésitez pas à nous contacter pour procéder au renouvellement sans interruption de service.</p>
+          </div>
+        </div>
+      `;
+    } else {
+      const [salesCount, subsCount, customersCount] = await Promise.all([
+        prisma.sale.count(),
+        prisma.subscriptionAssignment.count(),
+        prisma.customer.count(),
+      ]);
+      subject = `Synthèse d'activité — ${companyName}`;
+      htmlBody = `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+          <div style="background:#4f46e5;color:#fff;padding:24px;">
+            <h2 style="margin:0;font-size:18px;">Synthèse NEXORA — ${escapeHtml(companyName)}</h2>
+          </div>
+          <div style="padding:24px;color:#1e293b;font-size:14px;line-height:1.6;">
+            <p>${customMessage ? escapeHtml(customMessage) : 'Voici le récapitulatif instantané de votre gestion :'}</p>
+            <ul>
+              <li>Clients enregistrés : <strong>${customersCount}</strong></li>
+              <li>Ventes & Factures : <strong>${salesCount}</strong></li>
+              <li>Abonnements suivis : <strong>${subsCount}</strong></li>
+            </ul>
+          </div>
+        </div>
+      `;
     }
 
-    // Traçabilité inaltérable dans l'AuditLog SQLite
-    const adminUser = user || (await prisma.user.findFirst());
-    if (adminUser?.id) {
+    const sendResult = await sendNexoraMail({
+      user,
+      to: String(recipientEmail).trim(),
+      subject,
+      html: htmlBody,
+      attachments: attachments.length ? attachments : undefined,
+    });
+
+    const auditUserId =
+      user?.id || (await prisma.user.findFirst({ select: { id: true } }))?.id;
+    if (auditUserId) {
       await recordAuditLog({
-        action: 'EMAIL_DISPATCHED',
-        entity: 'Notification',
-        entityId: entityId || 'GLOBAL',
+        action: sendResult.sentViaSmtp ? 'SEND_SMTP_EMAIL' : 'SIMULATE_EMAIL_NOTIFICATION',
+        entity: 'EmailNotification',
+        entityId: entityId || undefined,
+        userId: auditUserId,
         details: {
-          type,
-          recipientEmail,
-          recipientName,
-          subject: emailSubject,
-          category,
-          timestamp: new Date().toISOString(),
+          type: emailType,
+          recipientEmail: String(recipientEmail).trim(),
+          subject,
+          mode: sendResult.mode,
+          messageId: sendResult.messageId || null,
         },
-        userId: adminUser.id,
       });
     }
 
     return NextResponse.json({
       success: true,
-      message: `Email "${emailSubject}" transmis avec succès à ${recipientEmail}.`,
-      type,
-      recipientEmail,
-      timestamp: new Date().toISOString(),
+      mode: sendResult.mode,
+      smtpConfigured: sendResult.sentViaSmtp,
+      messageId: sendResult.messageId || null,
+      message: sendResult.sentViaSmtp
+        ? `E-mail envoyé avec succès à ${recipientEmail} via SMTP.`
+        : `E-mail journalisé en mode local (SMTP non configuré dans Paramètres) pour ${recipientEmail}.`,
     });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 500 });

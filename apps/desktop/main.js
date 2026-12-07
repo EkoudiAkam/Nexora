@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, session, ipcMain } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const { spawn, execSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -10,6 +11,9 @@ let mainWindow = null;
 let serverProcess = null;
 let appPort = null;
 let isQuitting = false;
+let updaterInitialized = false;
+let manualUpdateCheck = false;
+let updateCheckInFlight = false;
 
 const DEFAULT_MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -256,6 +260,13 @@ function buildAppMenu(paths, port) {
       label: 'Aide',
       submenu: [
         {
+          label: 'Vérifier les mises à jour...',
+          click: () => {
+            triggerUpdateCheck(paths, true);
+          },
+        },
+        { type: 'separator' },
+        {
           label: 'À propos de NEXORA ERP',
           click: () => {
             dialog.showMessageBox(mainWindow, {
@@ -273,6 +284,168 @@ function buildAppMenu(paths, port) {
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
+}
+
+function setupAutoUpdater(paths) {
+  if (updaterInitialized) return;
+  updaterInitialized = true;
+
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.disableWebInstaller = true;
+  autoUpdater.logger = {
+    info: (msg) => appendLog(paths.logPath, `[UPDATER] ${msg}`),
+    warn: (msg) => appendLog(paths.logPath, `[UPDATER WARN] ${msg}`),
+    error: (msg) => appendLog(paths.logPath, `[UPDATER ERR] ${msg}`),
+    debug: () => {},
+  };
+
+  autoUpdater.on('update-available', async (info) => {
+    const isManual = manualUpdateCheck;
+    manualUpdateCheck = false;
+    updateCheckInFlight = false;
+
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    if (process.env.PORTABLE_EXECUTABLE_FILE) {
+      const res = await dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Mise à jour disponible — NEXORA ERP',
+        message: `Nouvelle version v${info.version} disponible`,
+        detail: `Vous utilisez la version portable v${app.getVersion()}.\n\nSouhaitez-vous ouvrir la page GitHub Releases pour télécharger le nouvel installeur ?`,
+        buttons: ['Ouvrir GitHub Releases', 'Plus tard'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (res.response === 0) {
+        shell.openExternal('https://github.com/EkoudiAkam/Nexora/releases/latest');
+      }
+      return;
+    }
+
+    const res = await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: 'Mise à jour disponible — NEXORA ERP',
+      message: `Nouvelle version v${info.version} disponible`,
+      detail: `Version installée : v${app.getVersion()}\nNouvelle version : v${info.version}\n\nVotre base de données locale et vos paramètres resteront intacts.\nVoulez-vous télécharger et installer cette mise à jour ?`,
+      buttons: ['Télécharger maintenant', 'Plus tard'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+
+    if (res.response === 0) {
+      try {
+        await autoUpdater.downloadUpdate();
+      } catch (err) {
+        appendLog(paths.logPath, `[UPDATER DOWNLOAD ERR] ${err.message}`);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.setProgressBar(-1);
+          if (isManual) {
+            dialog.showMessageBox(mainWindow, {
+              type: 'warning',
+              title: 'Téléchargement interrompu',
+              message: 'Impossible de télécharger la mise à jour.',
+              detail: 'Vérifiez votre connexion Internet puis réessayez.',
+              buttons: ['Fermer'],
+            });
+          }
+        }
+      }
+    }
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const ratio = Math.min(1, Math.max(0.02, (Number(progress?.percent) || 0) / 100));
+      mainWindow.setProgressBar(ratio);
+    }
+  });
+
+  autoUpdater.on('update-downloaded', async (info) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setProgressBar(-1);
+      const res = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        title: 'Mise à jour prête — NEXORA ERP',
+        message: `La mise à jour v${info.version} est prête !`,
+        detail: 'NEXORA ERP va redémarrer quelques secondes pour installer la mise à jour.\nVos données et votre base locale sont conservées.',
+        buttons: ['Redémarrer et installer', 'Installer à la fermeture'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (res.response === 0) {
+        isQuitting = true;
+        stopServer();
+        autoUpdater.quitAndInstall(false, true);
+      }
+    }
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    const isManual = manualUpdateCheck;
+    manualUpdateCheck = false;
+    updateCheckInFlight = false;
+    if (isManual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Mises à jour — NEXORA ERP',
+        message: `Vous êtes déjà à jour (v${app.getVersion()})`,
+        detail: 'Aucune nouvelle version n’est disponible pour le moment.',
+        buttons: ['OK'],
+      });
+    }
+  });
+
+  autoUpdater.on('error', (err) => {
+    const isManual = manualUpdateCheck;
+    manualUpdateCheck = false;
+    updateCheckInFlight = false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setProgressBar(-1);
+    }
+    appendLog(paths.logPath, `[UPDATER ERR] ${err?.message || err}`);
+    if (isManual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Vérification hors-ligne — NEXORA ERP',
+        message: 'Impossible de contacter le serveur de mises à jour.',
+        detail: 'Vérifiez votre connexion Internet (ou qu’une release GitHub est publiée). L’application continue de fonctionner hors-ligne.',
+        buttons: ['OK'],
+      });
+    }
+  });
+
+  autoUpdater.on('before-quit-for-update', () => {
+    isQuitting = true;
+    stopServer();
+  });
+}
+
+async function triggerUpdateCheck(paths, isManual = false) {
+  if (process.env.NEXORA_DISABLE_UPDATER === '1') return;
+  if (!app.isPackaged) {
+    if (isManual && mainWindow && !mainWindow.isDestroyed()) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Mode développement',
+        message: `NEXORA ERP v${app.getVersion()} (mode non packagé)`,
+        detail: 'La mise à jour automatique s’active uniquement sur l’application packagée et installée.',
+        buttons: ['OK'],
+      });
+    }
+    return;
+  }
+
+  setupAutoUpdater(paths);
+  if (updateCheckInFlight) return;
+  updateCheckInFlight = true;
+  manualUpdateCheck = isManual;
+
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch {
+    updateCheckInFlight = false;
+  }
 }
 
 function createWindow(paths, port) {
@@ -346,6 +519,11 @@ if (!gotLock) {
       });
     });
 
+    ipcMain.handle('nexora:check-for-updates', async () => {
+      await triggerUpdateCheck(paths, true);
+      return { ok: true, version: app.getVersion() };
+    });
+
     try {
       const secrets = ensureUserDataInitialized(paths);
       appPort = await findAvailablePort(34100);
@@ -356,6 +534,12 @@ if (!gotLock) {
 
       if (mainWindow && !mainWindow.isDestroyed()) {
         await mainWindow.loadURL(`http://127.0.0.1:${appPort}/`);
+      }
+
+      if (app.isPackaged && process.env.NEXORA_DISABLE_UPDATER !== '1') {
+        setTimeout(() => {
+          triggerUpdateCheck(paths, false);
+        }, 5000);
       }
     } catch (error) {
       appendLog(paths.logPath, `FATAL: ${error.stack || error.message}`);

@@ -7,7 +7,8 @@ dotenv.config();
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 [SEED] Démarrage du peuplement initial de la base SQLite nexora.db...');
+  const isBd0 = process.env.NEXORA_SEED_MODE === 'bd0';
+  console.log(`🌱 [SEED] Démarrage (${isBd0 ? 'BD 0 vierge client' : 'Mode démonstration complet'})...`);
 
   // 1. Paramètres Entreprise
   const settings = await prisma.companySettings.upsert({
@@ -15,17 +16,17 @@ async function main() {
     update: {},
     create: {
       id: 'default-company-settings',
-      businessName: 'Entreprise Demo',
-      legalName: 'Entreprise Demo SARL',
+      businessName: isBd0 ? 'Mon Entreprise' : 'Entreprise Demo',
+      legalName: isBd0 ? 'Mon Entreprise' : 'Entreprise Demo SARL',
       currency: 'FCFA',
       timezone: 'Africa/Dakar',
       language: 'fr',
       defaultVatRate: 18.0,
-      businessType: 'HYBRID',
-      enableInventory: true,
+      businessType: isBd0 ? 'DIGITAL_SERVICES' : 'HYBRID',
+      enableInventory: !isBd0,
       enableDigitalSubs: true,
-      enablePurchases: true,
-      enableQuotes: true,
+      enablePurchases: !isBd0,
+      enableQuotes: !isBd0,
     },
   });
   console.log(`✅ [SEED] Paramètres de l'entreprise configurés (${settings.businessName} - ${settings.currency})`);
@@ -75,6 +76,11 @@ async function main() {
     });
   }
   console.log(`✅ [SEED] ${permissionsList.length} permissions granulaires créées.`);
+
+  if (isBd0) {
+    console.log('🎉 [SEED BD 0] Base vierge prête (0 faux client, 0 faux collaborateur, 0 fausse vente).');
+    return;
+  }
 
   // 3. Création du Premier Administrateur (Argon2id)
   const adminPasswordHash = await hashPassword('AdminPassword123!');
@@ -166,13 +172,42 @@ async function main() {
   // 6. Services et Abonnements Numériques (Chiffrement AES-256-GCM)
   const canvaService = await prisma.digitalService.upsert({
     where: { id: 'service-canva-pro' },
-    update: {},
+    update: {
+      defaultPrice: 45000,
+      defaultDurationMonths: 12,
+      active: true,
+    },
     create: {
       id: 'service-canva-pro',
       name: 'Canva Pro Équipe',
       category: 'Design & Créatif',
+      description: 'Accès équipe complet avec kits de marque et exports HD',
+      defaultPrice: 45000,
+      defaultDurationMonths: 12,
+      active: true,
     },
   });
+
+  const starterServices = [
+    { id: 'service-microsoft-365', name: 'Microsoft 365 Business', category: 'Productivité', description: 'Suite Office + OneDrive 1 To', price: 35000, months: 12 },
+    { id: 'service-netflix-uhd', name: 'Netflix 4K Ultra HD', category: 'Streaming & Média', description: 'Profil dédié ultra HD', price: 6500, months: 1 },
+    { id: 'service-maintenance-it', name: 'Contrat Maintenance IT', category: 'Maintenance & Support', description: 'Assistance technique mensuelle prioritaire', price: 75000, months: 1 },
+  ];
+  for (const svc of starterServices) {
+    await prisma.digitalService.upsert({
+      where: { id: svc.id },
+      update: {},
+      create: {
+        id: svc.id,
+        name: svc.name,
+        category: svc.category,
+        description: svc.description,
+        defaultPrice: svc.price,
+        defaultDurationMonths: svc.months,
+        active: true,
+      },
+    });
+  }
 
   const encryptedSecret = encryptSecret(JSON.stringify({
     password: 'SecretPass_2026!#Canva',
@@ -196,11 +231,16 @@ async function main() {
 
   await prisma.subscriptionAssignment.upsert({
     where: { id: 'sub-assignment-01' },
-    update: {},
+    update: {
+      digitalServiceId: canvaService.id,
+      serviceName: canvaService.name,
+    },
     create: {
       id: 'sub-assignment-01',
       customerId: createdClients[1].id, // Studio Baobab
       accountId: canvaAccount.id,
+      digitalServiceId: canvaService.id,
+      serviceName: canvaService.name,
       startDate: new Date('2025-07-15'),
       endDate: new Date('2026-07-15'),
       durationMonths: 12,

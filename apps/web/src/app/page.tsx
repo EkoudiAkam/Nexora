@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser, getUserScopeFilter, isDemoAccount, getCompanySettingsForUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { computeSubscriptionStatus } from '@/lib/subscriptions';
 import { DashboardClient } from './dashboard-client';
 
 export const dynamic = 'force-dynamic';
@@ -14,8 +15,17 @@ export default async function DashboardPage() {
   const isDemo = isDemoAccount(user.email);
   const userScope = getUserScopeFilter(user);
 
-  // Requêtes directes PostgreSQL 18 scopées selon l'utilisateur ou le compte démo
-  const [sales, payments, expenses, subscriptions, products, quotes, settings] = await Promise.all([
+  const [
+    sales,
+    payments,
+    expenses,
+    allSubscriptions,
+    digitalServices,
+    recentCustomers,
+    products,
+    quotes,
+    settings,
+  ] = await Promise.all([
     prisma.sale.findMany({
       where: userScope,
       include: { customer: true, items: true },
@@ -30,12 +40,35 @@ export default async function DashboardPage() {
     }),
     prisma.subscriptionAssignment.findMany({
       where: isDemo ? undefined : { customer: { userId: user.id } },
-      include: { customer: true, account: { include: { service: true } } },
+      include: {
+        customer: true,
+        digitalService: true,
+        account: { include: { service: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    }),
+    prisma.digitalService.findMany({
+      where: isDemo
+        ? { active: true }
+        : { active: true, OR: [{ userId: user.id }, { userId: null }] },
+      orderBy: [{ createdAt: 'asc' }, { name: 'asc' }],
+    }),
+    prisma.customer.findMany({
+      where: userScope,
+      include: {
+        subscriptions: {
+          include: {
+            digitalService: true,
+            account: { include: { service: true } },
+          },
+          orderBy: { endDate: 'asc' },
+        },
+      },
       orderBy: { createdAt: 'desc' },
-      take: 10,
+      take: 8,
     }),
     prisma.product.findMany({
-      where: userScope,
+      where: { ...userScope, active: true },
       orderBy: { name: 'asc' },
     }),
     prisma.quote.findMany({
@@ -64,7 +97,7 @@ export default async function DashboardPage() {
     salesCount: allSales.length,
   };
 
-  // Calcul dynamique des 6 derniers mois d'activité depuis la base PostgreSQL
+  // Calcul des 6 derniers mois
   const now = new Date();
   const chartData = [];
   for (let i = 5; i >= 0; i--) {
@@ -93,20 +126,196 @@ export default async function DashboardPage() {
     });
   }
 
+  // Statistiques détaillées par type d'abonnement / service (Netflix, Prime, Starlink, Canva...)
+  type ServiceStatBucket = {
+    id: string;
+    name: string;
+    category: string;
+    defaultPrice: number;
+    totalCount: number;
+    activeCount: number;
+    expiringSoonCount: number;
+    expiredCount: number;
+    revenue: number;
+  };
+
+  const serviceStatsMap = new Map<string, ServiceStatBucket>();
+  for (const svc of digitalServices) {
+    serviceStatsMap.set(svc.id, {
+      id: svc.id,
+      name: svc.name,
+      category: svc.category,
+      defaultPrice: Number(svc.defaultPrice),
+      totalCount: 0,
+      activeCount: 0,
+      expiringSoonCount: 0,
+      expiredCount: 0,
+      revenue: 0,
+    });
+  }
+
+  let activeCount = 0;
+  let expiringSoonCount = 0;
+  let expiredCount = 0;
+  let totalRecurringRevenue = 0;
+
+  const serializedSubscriptions = allSubscriptions.map((sub) => {
+    const computed = computeSubscriptionStatus(sub.endDate, sub.status);
+    const resolvedName =
+      sub.serviceName || sub.digitalService?.name || sub.account?.service?.name || 'Service Numérique';
+    const price = Number(sub.sellingPrice || 0);
+
+    if (computed.status !== 'CANCELLED') {
+      totalRecurringRevenue += price;
+      if (computed.status === 'ACTIVE') activeCount++;
+      else if (computed.status === 'EXPIRING_SOON') expiringSoonCount++;
+      else if (computed.status === 'EXPIRED') expiredCount++;
+
+      const svcId = sub.digitalServiceId || sub.account?.serviceId;
+      let bucket = svcId ? serviceStatsMap.get(svcId) : undefined;
+      if (!bucket) {
+        for (const existing of Array.from(serviceStatsMap.values())) {
+          if (existing.name.toLowerCase() === resolvedName.toLowerCase()) {
+            bucket = existing;
+            break;
+          }
+        }
+      }
+      if (!bucket) {
+        const key = svcId || `custom:${resolvedName.toLowerCase()}`;
+        bucket = {
+          id: key,
+          name: resolvedName,
+          category: sub.digitalService?.category || 'Abonnement',
+          defaultPrice: price,
+          totalCount: 0,
+          activeCount: 0,
+          expiringSoonCount: 0,
+          expiredCount: 0,
+          revenue: 0,
+        };
+        serviceStatsMap.set(key, bucket);
+      }
+
+      bucket.totalCount += 1;
+      bucket.revenue += price;
+      if (computed.status === 'ACTIVE') bucket.activeCount += 1;
+      else if (computed.status === 'EXPIRING_SOON') bucket.expiringSoonCount += 1;
+      else if (computed.status === 'EXPIRED') bucket.expiredCount += 1;
+    }
+
+    return {
+      id: sub.id,
+      customerId: sub.customerId,
+      customerName: sub.customer?.name || 'Client',
+      customerPhone: sub.customer?.phone || null,
+      customerEmail: sub.customer?.email || null,
+      resolvedServiceName: resolvedName,
+      startDate: sub.startDate.toISOString(),
+      endDate: sub.endDate.toISOString(),
+      sellingPrice: price,
+      status: sub.status,
+      computedStatus: computed.status,
+      daysRemaining: computed.daysRemaining,
+    };
+  });
+
+  const serviceStats = Array.from(serviceStatsMap.values()).sort(
+    (a, b) => b.totalCount - a.totalCount || b.revenue - a.revenue || a.name.localeCompare(b.name)
+  );
+
+  // Clients récents avec tous leurs abonnements et expirations
+  const recentClientSubs = recentCustomers.map((c) => {
+    const subsList = c.subscriptions.map((sub) => {
+      const subComp = computeSubscriptionStatus(sub.endDate, sub.status);
+      const subResolvedName =
+        sub.serviceName ||
+        sub.digitalService?.name ||
+        sub.account?.service?.name ||
+        'Abonnement';
+      return {
+        id: sub.id,
+        serviceName: subResolvedName,
+        startDate: sub.startDate.toISOString(),
+        endDate: sub.endDate.toISOString(),
+        computedStatus: subComp.status,
+        daysRemaining: subComp.daysRemaining,
+        sellingPrice: Number(sub.sellingPrice || 0),
+      };
+    });
+
+    const latestSub = c.subscriptions[0];
+    if (!latestSub) {
+      return {
+        customerId: c.id,
+        customerName: c.name,
+        customerPhone: c.phone || null,
+        customerEmail: c.email || null,
+        hasSubscription: false,
+        serviceName: null,
+        startDate: null,
+        endDate: null,
+        computedStatus: null,
+        daysRemaining: null,
+        sellingPrice: 0,
+        subscriptions: subsList,
+      };
+    }
+    const computed = computeSubscriptionStatus(latestSub.endDate, latestSub.status);
+    const resolvedName =
+      latestSub.serviceName ||
+      latestSub.digitalService?.name ||
+      latestSub.account?.service?.name ||
+      'Abonnement';
+
+    const totalSubAmount = subsList
+      .filter((s) => s.computedStatus !== 'CANCELLED')
+      .reduce((acc, s) => acc + s.sellingPrice, 0);
+
+    return {
+      customerId: c.id,
+      customerName: c.name,
+      customerPhone: c.phone || null,
+      customerEmail: c.email || null,
+      hasSubscription: true,
+      serviceName: resolvedName,
+      startDate: latestSub.startDate.toISOString(),
+      endDate: latestSub.endDate.toISOString(),
+      computedStatus: computed.status,
+      daysRemaining: computed.daysRemaining,
+      sellingPrice: totalSubAmount,
+      subscriptions: subsList,
+    };
+  });
+
+  const subSummary = {
+    totalSubscriptions: serializedSubscriptions.filter((s) => s.computedStatus !== 'CANCELLED').length,
+    activeCount,
+    expiringSoonCount,
+    expiredCount,
+    totalRecurringRevenue,
+    servicesCatalogCount: serviceStats.length,
+  };
+
   return (
-    <DashboardClient 
+    <DashboardClient
       userName={user.name}
       isDemo={isDemo}
       kpis={kpis}
       chartData={chartData}
       sales={JSON.parse(JSON.stringify(sales))}
-      subscriptions={JSON.parse(JSON.stringify(subscriptions))}
+      subscriptions={serializedSubscriptions}
+      serviceStats={serviceStats}
+      subSummary={subSummary}
+      recentClientSubs={recentClientSubs}
       products={JSON.parse(JSON.stringify(products))}
       quotes={JSON.parse(JSON.stringify(quotes))}
       businessType={settings?.businessType || 'HYBRID'}
       companyName={settings?.businessName}
       enableInventory={settings?.enableInventory ?? true}
       enableDigitalSubs={settings?.enableDigitalSubs ?? true}
+      enablePurchases={settings?.enablePurchases ?? true}
+      enableQuotes={settings?.enableQuotes ?? true}
     />
   );
 }

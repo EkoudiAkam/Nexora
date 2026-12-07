@@ -8,7 +8,7 @@ export async function GET() {
     const isDemo = isDemoAccount(user?.email);
 
     const products = await prisma.product.findMany({
-      where: isDemo ? undefined : { userId: user?.id },
+      where: isDemo ? { active: true } : { userId: user?.id, active: true },
       orderBy: { name: 'asc' },
     });
     return NextResponse.json(products);

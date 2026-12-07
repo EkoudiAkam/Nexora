@@ -44,6 +44,13 @@ model CompanySettings {
   purchasePrefix    String   @default("ACH-")
   paymentPrefix     String   @default("OP-")
 
+  // Configuration SMTP Professionnelle (E-mails sortants)
+  smtpHost          String?
+  smtpPort          Int?     @default(465)
+  smtpUser          String?
+  smtpPassEncrypted String?
+  smtpFromName      String?
+
   updatedAt         DateTime @updatedAt
   createdAt         DateTime @default(now())
 
@@ -57,6 +64,7 @@ model CompanySettings {
 
 model User {
   id              String           @id @default(uuid())
+  ownerId         String?          // ID du compte administrateur propriétaire (isolation multi-entreprises)
   name            String
   email           String           @unique
   passwordHash    String           // Hachage Argon2id
@@ -205,15 +213,20 @@ model StockMovement {
 // 5. Abonnements & Services Numériques (Sécurisés AES-256-GCM)
 // ------------------------------------------------------------------------------
 model DigitalService {
-  id          String           @id @default(uuid())
-  name        String           // Ex: "Canva Pro", "Netflix UHD", "Pack Cloud Office"
-  description String?
-  category    String           @default("Licence logicielle")
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id                    String                   @id @default(uuid())
+  userId                String?
+  name                  String                   // Ex: "Canva Pro", "Netflix UHD", "Pack Cloud Office"
+  description           String?
+  category              String                   @default("Licence logicielle")
+  defaultPrice          Decimal                  @default(0)
+  defaultDurationMonths Int                      @default(1)
+  active                Boolean                  @default(true)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 
-  accounts    DigitalAccount[]
-  saleItems   SaleItem[]
+  accounts              DigitalAccount[]
+  assignments           SubscriptionAssignment[]
+  saleItems             SaleItem[]
 }
 
 model DigitalAccount {
@@ -236,25 +249,29 @@ model DigitalAccount {
 // Statuts abonnement : "ACTIVE" | "EXPIRING_SOON" | "EXPIRED" | "CANCELLED"
 
 model SubscriptionAssignment {
-  id             String             @id @default(uuid())
-  userId         String?
-  customerId     String
-  accountId      String
-  startDate      DateTime
-  endDate        DateTime
-  durationMonths Int                @default(1)
-  sellingPrice   Decimal            @default(0)
-  status         String             @default("ACTIVE")
-  autoRenew      Boolean            @default(false)
-  notes          String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  id               String          @id @default(uuid())
+  userId           String?
+  customerId       String
+  accountId        String?
+  digitalServiceId String?
+  serviceName      String?
+  startDate        DateTime
+  endDate          DateTime
+  durationMonths   Int             @default(1)
+  sellingPrice     Decimal         @default(0)
+  status           String          @default("ACTIVE")
+  autoRenew        Boolean         @default(false)
+  notes            String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
-  customer       Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  account        DigitalAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  customer         Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  account          DigitalAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  digitalService   DigitalService? @relation(fields: [digitalServiceId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@index([accountId])
+  @@index([digitalServiceId])
 }
 
 // ------------------------------------------------------------------------------
@@ -276,6 +293,7 @@ model Sale {
   status           String       @default("CONFIRMEE")
   notes            String?
   userId           String
+  subscriptionId   String?
   dueDate          DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
@@ -289,6 +307,7 @@ model Sale {
 
   @@index([customerId])
   @@index([status])
+  @@index([subscriptionId])
 }
 
 model SaleItem {

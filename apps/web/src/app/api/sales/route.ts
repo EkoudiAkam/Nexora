@@ -29,6 +29,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Client et articles requis' }, { status: 400 });
     }
 
+    const user = await getCurrentUser();
+    const isDemo = isDemoAccount(user?.email);
+
     // Vérification du verrouillage comptable (MonthlyClosing)
     const now = new Date();
     const isClosed = await prisma.monthlyClosing.findFirst({
@@ -36,6 +39,7 @@ export async function POST(req: Request) {
         year: now.getFullYear(),
         month: now.getMonth() + 1,
         isLocked: true,
+        ...(isDemo ? {} : { closedByUserId: user?.id || '__none__' }),
       },
     });
     if (isClosed) {
@@ -45,7 +49,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const user = await getCurrentUser();
     const adminUser = await prisma.user.findFirst();
     const userId = user?.id || adminUser?.id || '';
     const count = await prisma.sale.count();

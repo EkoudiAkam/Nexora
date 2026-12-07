@@ -89,8 +89,11 @@ export function PaymentsClient({ initialPayments, initialExpenses }: PaymentsCli
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <ArrowLeftRight className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-600" />
-            <span>Paiements & Dépenses</span>
+            <span>Paiements &amp; Dépenses</span>
           </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Suivez les règlements encaissés (abonnements &amp; factures) et vos coûts d&apos;exploitation / fournisseurs.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

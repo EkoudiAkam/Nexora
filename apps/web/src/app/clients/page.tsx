@@ -15,10 +15,18 @@ export default async function ClientsPage() {
     where: scope,
     include: {
       sales: true,
-      subscriptions: true,
+      subscriptions: {
+        include: {
+          digitalService: true,
+          account: {
+            include: { service: true },
+          },
+        },
+        orderBy: { endDate: 'desc' },
+      },
     },
     orderBy: { name: 'asc' },
   });
 
-  return <ClientsClient initialCustomers={customers as any} />;
+  return <ClientsClient initialCustomers={JSON.parse(JSON.stringify(customers))} />;
 }

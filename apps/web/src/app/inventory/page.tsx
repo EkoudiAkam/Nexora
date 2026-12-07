@@ -13,11 +13,16 @@ export default async function InventoryPage() {
 
   const [products, company] = await Promise.all([
     prisma.product.findMany({
-      where: scope,
+      where: { ...scope, active: true },
       orderBy: { name: 'asc' },
     }),
     getCompanySettingsForUser(user),
   ]);
 
-  return <InventoryClient initialProducts={products as any} company={company} />;
+  return (
+    <InventoryClient
+      initialProducts={JSON.parse(JSON.stringify(products))}
+      company={JSON.parse(JSON.stringify(company))}
+    />
+  );
 }

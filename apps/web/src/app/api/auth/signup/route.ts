@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { hashPassword } from '@/lib/crypto';
+import { sendWelcomeSignupEmail } from '@/lib/notifications-mailer';
 import crypto from 'crypto';
 
 export async function POST(req: Request) {
@@ -64,6 +65,13 @@ export async function POST(req: Request) {
         userAgent: req.headers.get('user-agent') || undefined,
       }
     });
+
+    // Message de bienvenue automatique lors de l'inscription
+    void sendWelcomeSignupEmail({
+      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      companyName: companyName || 'Mon Entreprise',
+      businessType: type,
+    }).catch(() => {});
 
     const response = NextResponse.json({
       id: user.id,

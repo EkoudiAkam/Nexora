@@ -29,6 +29,14 @@
       "output": "dist",
       "buildResources": "assets"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "EkoudiAkam",
+        "repo": "Nexora",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -74,5 +82,8 @@
     "portable": {
       "artifactName": "NEXORA-Portable-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

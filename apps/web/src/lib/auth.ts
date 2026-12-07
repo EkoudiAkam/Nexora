@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import crypto from 'crypto';
 import prisma from './prisma';
+import { ensureSqliteSchemaCompat } from './sqlite-compat';
 
 export function isDemoAccount(email?: string | null): boolean {
   if (!email) return false;
@@ -58,6 +59,7 @@ export async function getCurrentUser() {
   if (!token) return null;
 
   try {
+    await ensureSqliteSchemaCompat(prisma);
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const session = await prisma.userSession.findUnique({
       where: { tokenHash },
@@ -78,6 +80,7 @@ export async function getCurrentUser() {
 
     return {
       id: session.user.id,
+      ownerId: (session.user as any).ownerId || null,
       name: session.user.name,
       email: session.user.email,
       role: session.user.role,

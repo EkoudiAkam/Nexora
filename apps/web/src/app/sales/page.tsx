@@ -17,6 +17,7 @@ export default async function SalesPage() {
       include: {
         customer: true,
         items: true,
+        creditNotes: true,
       },
       orderBy: { createdAt: 'desc' },
     }),
@@ -26,7 +27,7 @@ export default async function SalesPage() {
       orderBy: { name: 'asc' },
     }),
     prisma.product.findMany({
-      where: scope,
+      where: { ...scope, active: true },
       select: { sku: true, name: true, sellingPrice: true },
       orderBy: { name: 'asc' },
     }),
@@ -40,10 +41,10 @@ export default async function SalesPage() {
   }));
 
   return (
-    <SalesClient 
-      initialSales={sales as any} 
-      customers={customers} 
-      products={formattedProducts} 
+    <SalesClient
+      initialSales={JSON.parse(JSON.stringify(sales))}
+      customers={customers}
+      products={formattedProducts}
       businessType={company?.businessType || 'HYBRID'}
     />
   );

@@ -24,6 +24,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
+    const isDemo = isDemoAccount(user?.email);
     const { saleId, amount, method, notes, paymentProofRef } = await req.json();
     if (!amount || amount <= 0) {
       return NextResponse.json({ error: 'Montant invalide' }, { status: 400 });
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
         year: now.getFullYear(),
         month: now.getMonth() + 1,
         isLocked: true,
+        ...(isDemo ? {} : { closedByUserId: user?.id || '__none__' }),
       },
     });
     if (isClosed) {

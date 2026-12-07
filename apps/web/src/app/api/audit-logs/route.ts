@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, isDemoAccount } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { parseAuditDetails } from '@/lib/audit';
 
@@ -10,7 +10,17 @@ export async function GET() {
       return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
     }
 
+    const isDemo = isDemoAccount(user.email);
+    const teamOwnerId = (user as any).ownerId || user.id;
+
     const logs = await prisma.auditLog.findMany({
+      where: isDemo
+        ? undefined
+        : {
+            user: {
+              OR: [{ id: teamOwnerId }, { ownerId: teamOwnerId }],
+            },
+          },
       include: {
         user: {
           select: { id: true, name: true, email: true, role: true },

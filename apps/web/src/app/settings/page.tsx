@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser, getCompanySettingsForUser } from '@/lib/auth';
-import prisma from '@/lib/prisma';
+import { sanitizeCompanySettingsForClient } from '@/lib/mailer';
 import { SettingsClient } from './settings-client';
 
 export const dynamic = 'force-dynamic';
@@ -10,8 +10,9 @@ export default async function SettingsPage() {
   if (!user) redirect('/login');
 
   const settings = await getCompanySettingsForUser(user);
+  const safeSettings = await sanitizeCompanySettingsForClient(settings);
 
   return (
-    <SettingsClient initialSettings={JSON.parse(JSON.stringify(settings))} />
+    <SettingsClient initialSettings={JSON.parse(JSON.stringify(safeSettings))} />
   );
 }

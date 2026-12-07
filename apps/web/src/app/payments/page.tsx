@@ -30,5 +30,10 @@ export default async function PaymentsPage() {
     }),
   ]);
 
-  return <PaymentsClient initialPayments={payments as any} initialExpenses={expenses as any} />;
+  return (
+    <PaymentsClient
+      initialPayments={JSON.parse(JSON.stringify(payments))}
+      initialExpenses={JSON.parse(JSON.stringify(expenses))}
+    />
+  );
 }

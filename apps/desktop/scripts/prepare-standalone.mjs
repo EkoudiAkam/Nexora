@@ -103,9 +103,12 @@ async function main() {
     }
   }
 
-  // Copier le dossier prisma (schema.prisma) pour référence
+  // Copier le dossier prisma (schema.prisma uniquement, sans copier la BD dev locale)
   const targetPrismaDir = path.join(serverAppDir, 'prisma');
   fs.mkdirSync(targetPrismaDir, { recursive: true });
+  for (const staleFile of ['nexora.db', 'nexora.db-shm', 'nexora.db-wal']) {
+    fs.rmSync(path.join(targetPrismaDir, staleFile), { force: true });
+  }
   fs.copyFileSync(
     path.join(webDir, 'prisma', 'schema.prisma'),
     path.join(targetPrismaDir, 'schema.prisma')
@@ -119,6 +122,7 @@ async function main() {
   });
   run('npx ts-node --compiler-options "{\\"module\\":\\"CommonJS\\"}" apps/web/prisma/seed.ts', repoRoot, {
     DATABASE_URL: templateUrl,
+    NEXORA_SEED_MODE: 'bd0',
   });
 
   if (!fs.existsSync(templateDbPath)) {

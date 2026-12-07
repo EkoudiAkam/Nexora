@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { verifyPassword } from '@/lib/crypto';
+import { ensureSqliteSchemaCompat } from '@/lib/sqlite-compat';
+import { sendLoginAlertEmail } from '@/lib/notifications-mailer';
 import crypto from 'crypto';
 
 export async function POST(req: Request) {
   try {
+    await ensureSqliteSchemaCompat(prisma);
     const { email, password } = await req.json();
     if (!email || !password) {
       return NextResponse.json({ error: 'Email et mot de passe requis' }, { status: 400 });
@@ -30,14 +33,28 @@ export async function POST(req: Request) {
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
+    const ipAddress =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip') ||
+      null;
+    const userAgent = req.headers.get('user-agent') || undefined;
+
     await prisma.userSession.create({
       data: {
         userId: user.id,
         tokenHash,
         expiresAt,
-        userAgent: req.headers.get('user-agent') || undefined,
+        ipAddress: ipAddress || undefined,
+        userAgent,
       }
     });
+
+    // Notification automatique de connexion (non-bloquante si hors-ligne)
+    void sendLoginAlertEmail({
+      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      userAgent,
+      ipAddress,
+    }).catch(() => {});
 
     const response = NextResponse.json({
       success: true,

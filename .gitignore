@@ -8,6 +8,7 @@ dist/
 build/
 out/
 .next/
+*.tsbuildinfo
 apps/desktop/bundle/
 apps/desktop/dist/
 

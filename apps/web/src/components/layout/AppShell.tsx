@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
@@ -23,9 +23,8 @@ interface AppShellProps {
 export function AppShell({ children, initialUser }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState(initialUser);
+  const [currentUser] = useState(initialUser);
 
-  // Drawer & Sheet states
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSaleDrawerOpen, setIsSaleDrawerOpen] = useState(false);
   const [isQuoteDrawerOpen, setIsQuoteDrawerOpen] = useState(false);
@@ -41,10 +40,9 @@ export function AppShell({ children, initialUser }: AppShellProps) {
   const [products, setProducts] = useState<any[]>([]);
   const [settings, setSettings] = useState<any>(null);
 
-  // If on /login page, don't show shell
   const isLoginPage = pathname === '/login';
 
-  const reloadData = () => {
+  const reloadData = useCallback(() => {
     fetch('/api/customers')
       .then((res) => res.json())
       .then((data) => {
@@ -70,15 +68,42 @@ export function AppShell({ children, initialUser }: AppShellProps) {
     fetch('/api/company/settings')
       .then((res) => res.json())
       .then((data) => {
-        if (data) setSettings(data);
+        if (data && !data.error) setSettings(data);
       })
       .catch(() => {});
-  };
+  }, []);
 
   useEffect(() => {
     if (isLoginPage) return;
     reloadData();
+  }, [isLoginPage, pathname, reloadData]);
+
+  // Déclenchement automatique journalier des rappels d'expiration d'abonnements
+  useEffect(() => {
+    if (isLoginPage) return;
+    if (typeof window === 'undefined') return;
+    const key = 'nexora_auto_reminders_checked';
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    fetch('/api/subscriptions/reminders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto: true }),
+    }).catch(() => {});
   }, [isLoginPage]);
+
+  useEffect(() => {
+    const onSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) {
+        setSettings(detail);
+      } else {
+        reloadData();
+      }
+    };
+    window.addEventListener('nexora:settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('nexora:settings-updated', onSettingsUpdated);
+  }, [reloadData]);
 
   if (isLoginPage) {
     return <>{children}</>;
@@ -128,29 +153,36 @@ export function AppShell({ children, initialUser }: AppShellProps) {
     router.refresh();
   };
 
+  const enableInventory = settings?.enableInventory ?? true;
+  const enableDigitalSubs = settings?.enableDigitalSubs ?? true;
+  const enablePurchases = settings?.enablePurchases ?? true;
+  const enableQuotes = settings?.enableQuotes ?? true;
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-800">
-      {/* 1. Sidebar Ordinateur (Visible sur lg: et plus) */}
+      {/* 1. Sidebar Ordinateur */}
       <Sidebar
         className="hidden lg:flex"
         businessType={settings?.businessType || 'HYBRID'}
         companyName={settings?.businessName}
-        enableInventory={settings?.enableInventory ?? true}
-        enableDigitalSubs={settings?.enableDigitalSubs ?? true}
-        enablePurchases={settings?.enablePurchases ?? true}
+        enableInventory={enableInventory}
+        enableDigitalSubs={enableDigitalSubs}
+        enablePurchases={enablePurchases}
+        enableQuotes={enableQuotes}
         currentUser={currentUser}
       />
 
-      {/* 2. Sidebar Mobile (Tiroir Sheet standard shadcn/ui sur smartphone & tablette) */}
+      {/* 2. Sidebar Mobile */}
       <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
         <SheetContent side="left" className="p-0 w-72 max-w-[85vw] bg-white border-r border-slate-200">
           <Sidebar
             className="w-full h-full border-r-0"
             businessType={settings?.businessType || 'HYBRID'}
             companyName={settings?.businessName}
-            enableInventory={settings?.enableInventory ?? true}
-            enableDigitalSubs={settings?.enableDigitalSubs ?? true}
-            enablePurchases={settings?.enablePurchases ?? true}
+            enableInventory={enableInventory}
+            enableDigitalSubs={enableDigitalSubs}
+            enablePurchases={enablePurchases}
+            enableQuotes={enableQuotes}
             currentUser={currentUser}
             onNavigate={() => setIsMobileMenuOpen(false)}
           />
@@ -159,7 +191,6 @@ export function AppShell({ children, initialUser }: AppShellProps) {
 
       {/* 3. Zone Principale */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
-        {/* Header Unifié avec Hamburger Mobile */}
         <Header
           currentPageTitle={getPageTitle(pathname)}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
@@ -168,7 +199,6 @@ export function AppShell({ children, initialUser }: AppShellProps) {
           userInitials={userInitials}
         />
 
-        {/* Contenu Page (Padding responsive : p-3 sur mobile, p-5 sur tablette, p-8 sur desktop) */}
         <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-8 space-y-4 sm:space-y-6">
           {children}
         </main>
@@ -241,12 +271,17 @@ export function AppShell({ children, initialUser }: AppShellProps) {
       <QuickActionModal
         isOpen={isQuickActionOpen}
         onClose={() => setIsQuickActionOpen(false)}
+        businessType={settings?.businessType || 'HYBRID'}
+        enableInventory={enableInventory}
+        enableDigitalSubs={enableDigitalSubs}
+        enableQuotes={enableQuotes}
         onOpenSale={() => setIsSaleDrawerOpen(true)}
         onOpenQuote={() => setIsQuoteDrawerOpen(true)}
         onOpenPayment={() => setIsPaymentDrawerOpen(true)}
         onOpenExpense={() => setIsExpenseDrawerOpen(true)}
         onOpenCustomer={() => setIsCustomerDrawerOpen(true)}
         onOpenProduct={() => setIsProductDrawerOpen(true)}
+        onOpenSubscription={() => router.push('/subscriptions?new=1')}
         onOpenEmail={() => setIsEmailModalOpen(true)}
       />
 
